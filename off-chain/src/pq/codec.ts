@@ -49,7 +49,8 @@ export type Action =
   | { action: "queue"; kind: PendingKind }
   | { action: "execute" }
   | { action: "cancel" }
-  | { action: "raiseEmergency" };
+  | { action: "raiseEmergency" }
+  | { action: "create" };
 
 export interface PqSignature {
   signer: number;
@@ -110,6 +111,8 @@ export function actionToData(a: Action): Data {
       return mConStr3([]);
     case "raiseEmergency":
       return { alternative: 4, fields: [] };
+    case "create":
+      return { alternative: 5, fields: [] };
   }
 }
 

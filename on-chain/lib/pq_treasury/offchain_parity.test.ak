@@ -67,8 +67,8 @@ test a_signature_for_another_wallet_output_fails() {
 test a_key_proves_only_its_own_index() {
   expect [_, root, ..] = expected_state().signers
   and {
-    merkle.member(root, sig_0.key_hash, 1, sig_0.proof, 10, 1024),
-    !merkle.member(root, sig_0.key_hash, 0, sig_0.proof, 10, 1024),
+    merkle.member(root, sig_0.key_hash, 1, sig_0.proof),
+    !merkle.member(root, sig_0.key_hash, 0, sig_0.proof),
     wots.verify(sig_0.key_hash, msg_a, sig_0.signature),
   }
 }

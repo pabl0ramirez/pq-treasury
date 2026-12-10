@@ -11,8 +11,10 @@ A team keeps its treasury in a smart wallet from the
   its datum.
 
 Its approvals are signed with **one-time hash-based signatures** (Winternitz,
-w = 16, over blake2b-256). Their security rests on the hash function alone, so
-a quantum computer that can break Ed25519 gains nothing against them.
+w = 16, over blake2b-256). Their security rests on the preimage and
+second-preimage resistance of blake2b-256, with no number-theory assumption
+for Shor's algorithm to break. A quantum computer that breaks Ed25519 gains no
+shortcut against them; Grover's search leaves about 128 bits of security.
 
 The wallet keeps its own **Ed25519 member floor** on every payout (the
 `threshold` of `members` in its Settings). A payout therefore needs both the
@@ -51,8 +53,8 @@ lost signer never locks the treasury.
 ### Parameter
 
 `seed: OutputReference` is the output the wallet's creation spends. It gives
-each treasury its own script hash, and the script's credential can be
-registered only in that transaction.
+each treasury its own script hash, and the creation it approves can happen
+only once.
 
 The script takes no wallet parameter, because the wallet's admin is this
 script and the wallet's hash depends on its admin. Instead the script finds its
@@ -153,9 +155,10 @@ least the item's ready time, and then
   burned wallet token.
 - `AdminUpdate` requires the wallet's `UpdatePermissions { out_ix }` redeemer.
   The output at `out_ix` stays at the wallet address with the same value, and
-  its datum hashes to `new_datum_hash`. If that datum keeps this script, its
-  state must be valid, with nothing pending, and no signer whose root is kept
-  may move back to an earlier key.
+  its datum hashes to `new_datum_hash`. That datum must still list this script
+  (it stays the wallet's admin and finds its wallet through the datum; to leave,
+  close the wallet), with a valid state, nothing pending, and no signer whose
+  root is kept moved back to an earlier key.
 
 **`Cancel`**
 
@@ -169,6 +172,15 @@ the others, and a group large enough to block the vault anyway can.
 Spent with `Spend`, not already raised, at least `m_vault` signatures, and
 value unchanged. Only an `AdminUpdate` can lower it.
 
+**`Create`**
+
+The wallet library asks the admin to approve the wallet's creation, and the
+admin is this script. `Create` carries no signature and approves only the
+transaction that spends `seed`, spends no wallet naming this script, and makes
+exactly one wallet naming it, in a valid initial state (every `next_index` 0,
+nothing spent, nothing pending, no emergency). The seed can be spent once, so
+this approval can be given once.
+
 ### Why every action checks the wallet redeemer
 
 The wallet accepts its admin whenever this script runs in the transaction,
@@ -178,18 +190,34 @@ whole treasury. Each action therefore names the wallet redeemer it accepts.
 
 ### Publish
 
-- **Register** only when the `seed` is spent in the same transaction and
-  exactly one output is a wallet listing this script, with a valid initial
-  state (every `next_index` 0, nothing spent, nothing pending, no emergency).
-- **Unregister** only when the wallet input is spent through `Close` or
-  `UpdatePermissions` and this script's own withdrawal runs in the same
-  transaction.
+The ledger checks a transaction's withdrawals before its certificates. A
+credential registered in a transaction cannot be withdrawn from in that same
+transaction, so a treasury is made in two steps.
+
+- **Prepare** registers the credential while nothing names this script, no
+  input or output is a wallet listing it and the seed is not spent. This
+  changes nothing except who paid the deposit.
+- **Create** withdraws 0 (the `Create` approval), then unregisters and
+  registers the credential again. The wallet requires its spenders to be
+  registered in the creating transaction, and this is how it sees that.
+  Unregistering here needs this script's own withdrawal and a registration of
+  it later in the same transaction; registering here needs the creation rule
+  above.
+
+After creation, **Unregister** only when the wallet input is spent through
+`Close` or `UpdatePermissions` and this script's own withdrawal runs in the
+same transaction. Every other certificate, delegation included, is refused,
+so the script's reward account never earns rewards and its withdrawals are of
+0. The script does not insist on 0. The ledger makes a withdrawal take the
+whole balance, so insisting would let anyone who sends funds to that account
+lock the treasury. Funds sent there go to whoever builds the next transaction.
 
 ## Transactions
 
 | Transaction | Inputs                       | Outputs                                    | Withdrawals / certificates |
 |-------------|------------------------------|--------------------------------------------|----------------------------|
-| Create      | seed, funding                | wallet with initial state                  | register `pq_treasury`     |
+| Prepare     | funding                      | change                                     | register `pq_treasury`     |
+| Create      | seed, funding                | wallet with initial state                  | withdraw-0, unregister, register, mint wallet token |
 | Pay         | wallet, fee input            | wallet continuation, payout to recipient   | withdraw-0 `pq_treasury`   |
 | Queue       | wallet, fee input            | wallet continuation                        | withdraw-0 `pq_treasury`   |
 | Execute     | wallet, fee input            | continuation and payout, or close output   | withdraw-0 `pq_treasury`   |
@@ -216,8 +244,19 @@ whole treasury. Each action therefore names the wallet redeemer it accepts.
 - **Transaction size.** A signature with its proof is about 2.5 KB. The
   maximum transaction size bounds how many signatures one action can carry, so
   `m_vault` should stay small (four or fewer).
-- **Key supply.** Each signer has 1024 keys. A signer who runs out is rotated
-  with an `AdminUpdate`.
+- **Key supply.** Each signer has 1024 keys. A signer at index 1024 can no
+  longer sign, and is rotated with an `AdminUpdate`. Rotation should start well
+  before that.
+- **Coins, not amounts.** A payout fixes how much leaves the wallet and that
+  the recipient receives at least that much. Lovelace is fungible, so it does
+  not fix which coins reach the recipient. Non-ADA assets cannot leave the
+  wallet through `Pay`.
+- **Close burns through the wallet.** The wallet library's close check
+  requires its token to be burned. This script checks where the rest goes.
+- **Queue timing.** A queued item's ready time is the transaction's upper
+  validity bound plus `delay_ms`. The submitter picks that bound, so it can
+  delay an item but never speed one up, and the ledger refuses bounds beyond
+  its time horizon.
 - **Signer software.** Signers must never sign twice with one key. The
   off-chain signer keeps a local record of used keys, and the chain refuses
   reuse once a signature has landed. A key signed for a transaction that never

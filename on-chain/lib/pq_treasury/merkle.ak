@@ -5,6 +5,7 @@
 
 use aiken/builtin
 use aiken/crypto.{blake2b_256}
+use pq_treasury/types.{tree_height, tree_size}
 
 pub fn leaf(key_hash: ByteArray) -> ByteArray {
   blake2b_256(builtin.cons_bytearray(0, key_hash))
@@ -32,22 +33,21 @@ fn climb(current: ByteArray, index: Int, proof: List<ByteArray>) -> ByteArray {
   }
 }
 
-/// True if `key_hash` sits at `index` in the tree of height `height` whose
-/// root is `root`. The proof must have exactly `height` siblings and the
-/// index must be inside the tree.
+/// True if `key_hash` sits at `index` in a signer's tree whose root is
+/// `root`. Every tree has the same shape (`tree_height` levels, `tree_size`
+/// keys), so the proof must have exactly `tree_height` siblings of 32 bytes
+/// and the index must be inside the tree.
 pub fn member(
   root: ByteArray,
   key_hash: ByteArray,
   index: Int,
   proof: List<ByteArray>,
-  height: Int,
-  size: Int,
 ) -> Bool {
   and {
     index >= 0,
-    index < size,
+    index < tree_size,
     builtin.length_of_bytearray(key_hash) == 32,
-    proof_ok(proof, height),
+    proof_ok(proof, tree_height),
     root_from(key_hash, index, proof) == root,
   }
 }

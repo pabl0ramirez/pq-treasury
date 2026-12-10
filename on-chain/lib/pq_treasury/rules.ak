@@ -24,8 +24,9 @@ use contracts_library/smart_wallet/types as wallet
 use pq_treasury/merkle
 use pq_treasury/types.{
   Action, AdminClose, AdminUpdate, Cancel, Execute, Pay, Payout, Pending,
-  PqRedeemer, PqSignature, PqState, Queue, RaiseEmergency, SignedPayload,
-  payload_tag, tree_height, tree_size,
+  Create, PqRedeemer, PqSignature, PqState, Queue, RaiseEmergency,
+  SignedPayload,
+  payload_tag, tree_size,
 }
 use vendor/winternitz/wots
 
@@ -141,14 +142,7 @@ pub fn signatures_valid(
       expect Some(leaf_index) = list.at(state.next_index, s.signer)
       and {
         s.signer > previous,
-        merkle.member(
-          root,
-          s.key_hash,
-          leaf_index,
-          s.proof,
-          tree_height,
-          tree_size,
-        ),
+        merkle.member(root, s.key_hash, leaf_index, s.proof),
         wots.verify(
           s.key_hash,
           message(own_hash, wallet_ref, action, s.signer, leaf_index),
@@ -290,6 +284,33 @@ fn no_rollback(old: PqState, new: PqState) -> Bool {
 // ## The withdraw-0 approval
 
 pub fn authorize(
+  seed: OutputReference,
+  own_hash: ScriptHash,
+  redeemer: PqRedeemer,
+  self: Transaction,
+) -> Bool {
+  when redeemer.action is {
+    Create -> and {
+        redeemer.signatures == [],
+        creating(seed, own_hash, self),
+      }
+    _ -> authorize_existing(own_hash, redeemer, self)
+  }
+}
+
+/// The transaction that creates the wallet: the seed is spent, no wallet
+/// naming this script is spent, and exactly one output is a new wallet naming
+/// it, in a valid initial state.
+pub fn creating(seed: OutputReference, own_hash: ScriptHash, self: Transaction) -> Bool {
+  expect [o] = list.filter(self.outputs, fn(o) { lists_us(o, own_hash) })
+  and {
+    list.any(self.inputs, fn(i) { i.output_reference == seed }),
+    !list.any(self.inputs, fn(i) { lists_us(i.output, own_hash) }),
+    initial_state_valid(own_state(o, own_hash)),
+  }
+}
+
+fn authorize_existing(
   own_hash: ScriptHash,
   redeemer: PqRedeemer,
   self: Transaction,
@@ -389,17 +410,16 @@ pub fn authorize(
               expect Some(o) = list.at(self.outputs, out_ix)
               expect InlineDatum(raw) = o.datum
               expect datum: wallet.WalletDatum = raw
+              // This script stays the wallet's admin whatever the datum says,
+              // and it finds its wallet through the datum, so a rewrite must
+              // keep it listed. To leave, close the wallet instead.
+              expect Some(data) = pairs.get_first(datum.spenders, own_hash)
+              expect new_state: PqState = data
               let kept_state_ok =
-                when pairs.get_first(datum.spenders, own_hash) is {
-                  Some(data) -> {
-                    expect new_state: PqState = data
-                    and {
-                      state_valid(new_state),
-                      new_state.pending == None,
-                      no_rollback(state, new_state),
-                    }
-                  }
-                  None -> True
+                and {
+                  state_valid(new_state),
+                  new_state.pending == None,
+                  no_rollback(state, new_state),
                 }
               and {
                 blake2b_256(cbor.serialise(raw)) == new_datum_hash,
@@ -429,6 +449,8 @@ pub fn authorize(
       }
     }
 
+    Create -> False
+
     RaiseEmergency -> {
       let c = continuation(self.outputs, w.output.address, own_hash)
       and {
@@ -448,10 +470,14 @@ pub fn authorize(
 }
 
 // ## Registration of the script's credential
+//
+// The ledger checks withdrawals before certificates, so a credential cannot be
+// registered and withdrawn from in one transaction. A treasury is therefore
+// made in two steps. "Prepare" registers the credential while nothing names
+// it. "Create" withdraws 0 (this script approves the wallet's creation as its
+// admin), then unregisters and registers the credential again, which is how
+// the wallet sees its spender published in the creating transaction.
 
-/// Register only in the transaction that creates the wallet (its seed is
-/// spent here), with a valid initial state. Unregister only beside this
-/// script's own approval of a close or an update.
 pub fn publish_ok(
   seed: OutputReference,
   certificate: Certificate,
@@ -459,20 +485,48 @@ pub fn publish_ok(
 ) -> Bool {
   when certificate is {
     RegisterCredential { credential: Script(own_hash), .. } -> {
-      expect
+      let names_us = fn(o: Output) { lists_us(o, own_hash) }
+      let seed_spent =
         list.any(self.inputs, fn(i) { i.output_reference == seed })
-      expect [o] = list.filter(self.outputs, fn(o) { lists_us(o, own_hash) })
-      initial_state_valid(own_state(o, own_hash))
+      if seed_spent {
+        creating(seed, own_hash, self)
+      } else {
+        // Prepare: nothing names this script yet, so registering it changes
+        // nothing but who paid the deposit.
+        !list.any(self.outputs, names_us) && !list.any(
+          self.inputs,
+          fn(i) { names_us(i.output) },
+        )
+      }
     }
     UnregisterCredential { credential: Script(own_hash), .. } -> {
-      let w = wallet_input(self.inputs, own_hash)
-      let admin_path =
-        when wallet_redeemer(self, w) is {
-          wallet.Close -> True
-          wallet.UpdatePermissions { .. } -> True
-          _ -> False
-        }
-      admin_path && pairs.has_key(self.withdrawals, Script(own_hash))
+      let approved = pairs.has_key(self.withdrawals, Script(own_hash))
+      let seed_spent =
+        list.any(self.inputs, fn(i) { i.output_reference == seed })
+      if seed_spent {
+        // Create: unregistered only to be registered again in this
+        // transaction, beside this script's own approval of the creation.
+        let registered_again =
+          list.any(
+            self.certificates,
+            fn(c) {
+              when c is {
+                RegisterCredential { credential: Script(h), .. } -> h == own_hash
+                _ -> False
+              }
+            },
+          )
+        approved && registered_again && creating(seed, own_hash, self)
+      } else {
+        let w = wallet_input(self.inputs, own_hash)
+        let admin_path =
+          when wallet_redeemer(self, w) is {
+            wallet.Close -> True
+            wallet.UpdatePermissions { .. } -> True
+            _ -> False
+          }
+        admin_path && approved
+      }
     }
     _ -> False
   }

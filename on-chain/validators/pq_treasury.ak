@@ -13,7 +13,7 @@ use pq_treasury/types.{PqRedeemer}
 validator pq_treasury(seed: OutputReference) {
   withdraw(redeemer: PqRedeemer, account: Credential, self: Transaction) {
     expect Script(own_hash) = account
-    rules.authorize(own_hash, redeemer, self)
+    rules.authorize(seed, own_hash, redeemer, self)
   }
 
   publish(_redeemer: Data, certificate: Certificate, self: Transaction) {

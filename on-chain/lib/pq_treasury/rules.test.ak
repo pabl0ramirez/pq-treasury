@@ -14,7 +14,7 @@ use contracts_library/smart_wallet/types as wallet
 use pq_treasury/merkle
 use pq_treasury/rules
 use pq_treasury/types.{
-  Action, AdminClose, AdminUpdate, Cancel, Execute, Pay, Payout, Pending,
+  Action, AdminClose, AdminUpdate, Cancel, Create, Execute, Pay, Payout, Pending,
   Policy, PqRedeemer, PqSignature, PqState, Queue, RaiseEmergency,
 }
 
@@ -222,11 +222,11 @@ fn sign_for(ref: OutputReference, signer: Int, leaf: Int, action: Action) -> PqS
 
 test merkle_proof_places_each_key() {
   and {
-    merkle.member(root(0), kh(0, 0), 0, proof(0, 0), 10, 1024),
-    merkle.member(root(0), kh(0, 1), 1, proof(0, 1), 10, 1024),
-    !merkle.member(root(0), kh(0, 1), 0, proof(0, 1), 10, 1024),
-    !merkle.member(root(1), kh(0, 0), 0, proof(0, 0), 10, 1024),
-    !merkle.member(root(0), kh(0, 0), 0, list.drop(proof(0, 0), 1), 10, 1024),
+    merkle.member(root(0), kh(0, 0), 0, proof(0, 0)),
+    merkle.member(root(0), kh(0, 1), 1, proof(0, 1)),
+    !merkle.member(root(0), kh(0, 1), 0, proof(0, 1)),
+    !merkle.member(root(1), kh(0, 0), 0, proof(0, 0)),
+    !merkle.member(root(0), kh(0, 0), 0, list.drop(proof(0, 0), 1)),
   }
 }
 
@@ -252,7 +252,7 @@ fn pay_case(
       lo,
       lo + 600_000,
     )
-  rules.authorize(own, PqRedeemer { action, signatures: sigs }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: sigs }, t)
 }
 
 fn after_pay(s: PqState, signers: List<Int>, spent: Int) -> PqState {
@@ -350,7 +350,7 @@ test pay_to_another_address_refused() fail {
       start + 10,
       start + 600_010,
     )
-  rules.authorize(own, PqRedeemer { action, signatures: [sign_as(1, 0, action)] }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(1, 0, action)] }, t)
 }
 
 test signature_for_another_payout_refused() fail {
@@ -364,7 +364,7 @@ test signature_for_another_payout_refused() fail {
       start + 10,
       start + 600_010,
     )
-  rules.authorize(own, PqRedeemer { action, signatures: [sign_as(1, 0, signed)] }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(1, 0, signed)] }, t)
 }
 
 const decoy_hash: ByteArray =
@@ -408,7 +408,7 @@ fn decoy_case(with_real_wallet: Bool) -> Bool {
       ],
       validity_range: interval.between(start + 10, start + 600_010),
     }
-  rules.authorize(own, PqRedeemer { action, signatures: [sign_for(decoy_ref, 1, 0, action)] }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_for(decoy_ref, 1, 0, action)] }, t)
 }
 
 /// Control: the decoy alone is a valid payout from the decoy wallet, so the
@@ -431,7 +431,7 @@ fn queue_case(kind, signers: List<Int>, s: PqState, expected: PqState) -> Bool {
   let action = Queue { kind }
   let t =
     tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_010)
-  rules.authorize(own, PqRedeemer { action, signatures: list.map(signers, fn(i) { sign_as(i, 0, action) }) }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: list.map(signers, fn(i) { sign_as(i, 0, action) }) }, t)
 }
 
 fn big_payout() {
@@ -465,7 +465,7 @@ fn execute_payout(s: PqState, paid: Int, lo: Int, sigs: List<PqSignature>) -> Bo
       lo,
       lo + 600_000,
     )
-  rules.authorize(own, PqRedeemer { action: Execute, signatures: sigs }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: sigs }, t)
 }
 
 const ready: Int = start + 600_010 + 3_600_000
@@ -499,7 +499,7 @@ fn cancel_case(signers: List<Int>) -> Bool {
       next_index: list.indexed_map(s.next_index, fn(i, n) { if list.has(signers, i) { n + 1 } else { n } }),
     }
   let t = tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_010)
-  rules.authorize(own, PqRedeemer { action: Cancel, signatures: list.map(signers, fn(i) { sign_as(i, 0, Cancel) }) }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Cancel, signatures: list.map(signers, fn(i) { sign_as(i, 0, Cancel) }) }, t)
 }
 
 /// n = 3, m = 2: cancelling takes n - m + 1 = 2, so one rogue signer cannot
@@ -522,7 +522,7 @@ fn emergency_case(signers: List<Int>) -> Bool {
       next_index: list.indexed_map([0, 0, 0], fn(i, n) { if list.has(signers, i) { n + 1 } else { n } }),
     }
   let t = tx(wallet_output(state(), 1000 * ada), [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_010)
-  rules.authorize(own, PqRedeemer { action: RaiseEmergency, signatures: list.map(signers, fn(i) { sign_as(i, 0, RaiseEmergency) }) }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action: RaiseEmergency, signatures: list.map(signers, fn(i) { sign_as(i, 0, RaiseEmergency) }) }, t)
 }
 
 test emergency_with_m_signatures() {
@@ -538,7 +538,7 @@ test emergency_by_one_signer_refused() fail {
 fn close_case(close_to: Address, recipient_lovelace: Int, wallet_redeemer: wallet.SpendRedeemer) -> Bool {
   let s = queued(AdminClose { recipient: recipient() })
   let t = tx(wallet_output(s, 1000 * ada), [pay_to(close_to, recipient_lovelace)], wallet_redeemer, ready, ready + 600_000)
-  rules.authorize(own, PqRedeemer { action: Execute, signatures: [] }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
 }
 
 test close_after_the_delay_pays_the_named_recipient() {
@@ -562,7 +562,7 @@ fn update_case(new_state: PqState, committed: PqState, lovelace_after: Int) -> B
   let s = queued(AdminUpdate { new_datum_hash: blake2b_256(aiken_serialise(raw)) })
   let out = wallet_output(new_state, lovelace_after)
   let t = tx(wallet_output(s, 1000 * ada), [out], wallet.UpdatePermissions { out_ix: 0 }, ready, ready + 600_000)
-  rules.authorize(own, PqRedeemer { action: Execute, signatures: [] }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
 }
 
 fn aiken_serialise(d: Data) -> ByteArray {
@@ -594,7 +594,7 @@ test update_that_reuses_a_kept_key_refused() fail {
   let raw = wallet_datum(back)
   let s2 = PqState { ..s, pending: Some(Pending { kind: AdminUpdate { new_datum_hash: blake2b_256(aiken_serialise(raw)) }, ready_at: ready }) }
   let t = tx(wallet_output(s2, 1000 * ada), [wallet_output(back, 1000 * ada)], wallet.UpdatePermissions { out_ix: 0 }, ready, ready + 600_000)
-  rules.authorize(own, PqRedeemer { action: Execute, signatures: [] }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
 }
 
 // ## Registering the script's credential
@@ -607,6 +607,75 @@ fn creation_tx(spend_seed: Bool, s: PqState) -> Transaction {
       []
     }
   Transaction { ..transaction.placeholder, inputs, outputs: [wallet_output(s, 10 * ada)] }
+}
+
+fn create_case(t: Transaction, sigs: List<PqSignature>) -> Bool {
+  rules.authorize(seed_ref, own, PqRedeemer { action: Create, signatures: sigs }, t)
+}
+
+test create_approves_the_wallets_creation() {
+  create_case(creation_tx(True, state()), [])
+}
+
+test create_without_the_seed_refused() fail {
+  create_case(creation_tx(False, state()), [])
+}
+
+test create_with_a_state_not_fresh_refused() fail {
+  create_case(creation_tx(True, PqState { ..state(), period_spent: 1 }), [])
+}
+
+test create_beside_an_existing_wallet_refused() fail {
+  let t = creation_tx(True, state())
+  create_case(Transaction { ..t, inputs: [Input { output_reference: wref, output: wallet_output(state(), 10 * ada) }, ..t.inputs] }, [])
+}
+
+test create_carrying_signatures_refused() fail {
+  create_case(creation_tx(True, state()), [sign_as(0, 0, Create)])
+}
+
+/// Prepare: the credential is registered before the wallet exists.
+test register_to_prepare() {
+  rules.publish_ok(seed_ref, RegisterCredential { credential: Script(own), deposit: Never }, Transaction { ..transaction.placeholder, outputs: [pay_to(other_address(), 10 * ada)] })
+}
+
+test register_to_prepare_beside_a_wallet_refused() fail {
+  rules.publish_ok(seed_ref, RegisterCredential { credential: Script(own), deposit: Never }, Transaction { ..transaction.placeholder, outputs: [wallet_output(state(), 10 * ada)] })
+}
+
+fn creation_with_certs(register_again: Bool) -> Transaction {
+  let t = creation_tx(True, state())
+  let unregister = UnregisterCredential { credential: Script(own), refund: Never }
+  let register = RegisterCredential { credential: Script(own), deposit: Never }
+  Transaction {
+    ..t,
+    withdrawals: [Pair(Script(own), 0)],
+    certificates: if register_again {
+      [unregister, register]
+    } else {
+      [unregister]
+    },
+  }
+}
+
+test unregister_during_creation_beside_approval() {
+  rules.publish_ok(seed_ref, UnregisterCredential { credential: Script(own), refund: Never }, creation_with_certs(True))
+}
+
+test unregister_during_creation_without_registering_again_refused() fail {
+  rules.publish_ok(seed_ref, UnregisterCredential { credential: Script(own), refund: Never }, creation_with_certs(False))
+}
+
+test unregister_during_creation_without_approval_refused() fail {
+  rules.publish_ok(seed_ref, UnregisterCredential { credential: Script(own), refund: Never }, Transaction { ..creation_with_certs(True), withdrawals: [] })
+}
+
+test update_that_drops_this_script_refused() fail {
+  let leaving: Data = wallet.WalletDatum { spenders: [], depositors: [] }
+  let s = queued(AdminUpdate { new_datum_hash: blake2b_256(aiken_serialise(leaving)) })
+  let out = Output { ..wallet_output(state(), 1000 * ada), datum: InlineDatum(leaving) }
+  let t = tx(wallet_output(s, 1000 * ada), [out], wallet.UpdatePermissions { out_ix: 0 }, ready, ready + 600_000)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
 }
 
 test register_when_the_wallet_is_created() {

@@ -85,6 +85,10 @@ pub type Action {
   Cancel
   /// Turn off `Pay` until an `AdminUpdate` turns it back on.
   RaiseEmergency
+  /// Approve, as the wallet's admin, the one transaction that creates the
+  /// wallet. Needs no signature: it is possible only while the wallet's seed
+  /// is being spent, which happens once.
+  Create
 }
 
 pub type PqRedeemer {
