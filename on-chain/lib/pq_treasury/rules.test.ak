@@ -560,7 +560,7 @@ test close_approval_used_for_an_update_refused() fail {
 fn update_case(new_state: PqState, committed: PqState, lovelace_after: Int) -> Bool {
   let raw = wallet_datum(committed)
   let s = queued(AdminUpdate { new_datum_hash: blake2b_256(aiken_serialise(raw)) })
-  let out = Output { ..wallet_output(new_state, lovelace_after) }
+  let out = wallet_output(new_state, lovelace_after)
   let t = tx(wallet_output(s, 1000 * ada), [out], wallet.UpdatePermissions { out_ix: 0 }, ready, ready + 600_000)
   rules.authorize(own, PqRedeemer { action: Execute, signatures: [] }, t)
 }
