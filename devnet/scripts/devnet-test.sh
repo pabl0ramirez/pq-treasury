@@ -114,10 +114,10 @@ echo "Starting ephemeral Yaci devnet (logs: $LOG) ..."
 # control does it elsewhere (macOS), but dash turns job control off when
 # there is no terminal, as in CI.
 if command -v setsid >/dev/null 2>&1; then
-  nohup setsid yaci-devkit up --enable-yaci-store >"$LOG" 2>&1 &
+  nohup setsid yaci-devkit up --enable-yaci-store --port "${YACI_NODE_PORT:-3001}" >"$LOG" 2>&1 &
 else
   set -m 2>/dev/null
-  nohup yaci-devkit up --enable-yaci-store >"$LOG" 2>&1 &
+  nohup yaci-devkit up --enable-yaci-store --port "${YACI_NODE_PORT:-3001}" >"$LOG" 2>&1 &
   set +m
 fi
 DEVNET_PID=$!

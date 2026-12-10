@@ -37,7 +37,7 @@ test:
 dev:
     node scripts/set-env.mjs
     @echo "Starting Yaci DevKit devnet (Ctrl-C to stop) ..."
-    yaci-devkit up --enable-yaci-store
+    yaci-devkit up --enable-yaci-store --port "${YACI_NODE_PORT:-3001}"
 
 # A devnet leaves nothing to build. `clean` stops a devnet if one is still
 # running and clears the connection details it published to ../.env. The npm
