@@ -35,6 +35,7 @@
   },
   "dependencies": {
     "@contracts-library/meshjs": "0.2.0",
+    "@harmoniclabs/crypto": "0.3.2",
     "@meshsdk/core": "2.0.1",
     "dotenv": "^16.4.0"
   },
