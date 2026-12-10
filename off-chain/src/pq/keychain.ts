@@ -60,10 +60,15 @@ export class Keychain {
     return hex(this.levels[TREE_HEIGHT][0]);
   }
 
+  /** The key to sign with next: the first one past both the chain's next_index and every key this signer has used. */
+  nextKey(chainNextIndex: number): number {
+    return Math.max(chainNextIndex, this.used.highest() + 1);
+  }
+
   /**
    * Sign `action` for the wallet output `walletRef` of treasury `instance`, as
-   * signer number `signer`, with key `leafIndex` (the state's next_index for
-   * this signer). Refuses a key at or below one already used.
+   * signer number `signer`, with key `leafIndex` (see `nextKey`). Refuses a
+   * key at or below one already used, even if its transaction never landed.
    */
   sign(instance: string, walletRef: WalletRef, action: Action, signer: number, leafIndex: number): PqSignature {
     if (!Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= TREE_SIZE) {
@@ -80,6 +85,7 @@ export class Keychain {
     const msg = message(instance, walletRef, action, signer, leafIndex);
     return {
       signer,
+      leaf: leafIndex,
       keyHash: hex(kp.publicKeyHash),
       proof: proofOf(this.levels, leafIndex).map(hex),
       signature: hex(sign(kp.secretKey, msg)),

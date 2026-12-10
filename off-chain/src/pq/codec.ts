@@ -54,6 +54,8 @@ export type Action =
 
 export interface PqSignature {
   signer: number;
+  /** The key's position in the signer's tree, at or above its next_index. */
+  leaf: number;
   keyHash: Hex;
   proof: Hex[];
   signature: Hex;
@@ -117,7 +119,7 @@ export function actionToData(a: Action): Data {
 }
 
 export function signatureToData(s: PqSignature): Data {
-  return mConStr0([BigInt(s.signer), s.keyHash, s.proof, s.signature]);
+  return mConStr0([BigInt(s.signer), BigInt(s.leaf), s.keyHash, s.proof, s.signature]);
 }
 
 export function redeemerToData(action: Action, signatures: PqSignature[]): Data {

@@ -125,8 +125,9 @@ pub fn message(
   blake2b_256(cbor.serialise(payload))
 }
 
-/// Every signature is by a distinct signer (ids strictly increasing), with
-/// that signer's next unused key, proven in its tree, over this action.
+/// Every signature is by a distinct signer (ids strictly increasing), with a
+/// key at or above that signer's `next_index`, proven in its tree, over this
+/// action.
 pub fn signatures_valid(
   state: PqState,
   signatures: List<PqSignature>,
@@ -139,13 +140,14 @@ pub fn signatures_valid(
     [] -> True
     [s, ..rest] -> {
       expect Some(root) = list.at(state.signers, s.signer)
-      expect Some(leaf_index) = list.at(state.next_index, s.signer)
+      expect Some(unused_from) = list.at(state.next_index, s.signer)
       and {
         s.signer > previous,
-        merkle.member(root, s.key_hash, leaf_index, s.proof),
+        s.leaf >= unused_from,
+        merkle.member(root, s.key_hash, s.leaf, s.proof),
         wots.verify(
           s.key_hash,
-          message(own_hash, wallet_ref, action, s.signer, leaf_index),
+          message(own_hash, wallet_ref, action, s.signer, s.leaf),
           s.signature,
         ),
         signatures_valid(state, rest, own_hash, wallet_ref, action, s.signer),
@@ -154,15 +156,15 @@ pub fn signatures_valid(
   }
 }
 
-/// Each signer that signed moves to its next key. A key is never used twice.
+/// Each signer that signed moves past the key it used. A key is never used
+/// twice, and no key below a used one can be used later.
 pub fn bump(next_index: List<Int>, signatures: List<PqSignature>) -> List<Int> {
   list.indexed_map(
     next_index,
     fn(i, n) {
-      if list.any(signatures, fn(s) { s.signer == i }) {
-        n + 1
-      } else {
-        n
+      when list.find(signatures, fn(s) { s.signer == i }) is {
+        Some(s) -> s.leaf + 1
+        None -> n
       }
     },
   )

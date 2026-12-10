@@ -44,9 +44,9 @@ lost signer never locks the treasury.
 
 ## Assets
 
-- **Wallet token**: the smart wallet's one-shot NFT. Its policy is the wallet
+- **Wallet token.** The smart wallet's one-shot NFT. Its policy is the wallet
   script's hash, so only the wallet's own creation can mint it.
-- **Treasury funds**: lovelace and any native assets held in the wallet UTxO.
+- **Treasury funds.** Lovelace and any native assets held in the wallet UTxO.
 
 ## Validator `pq_treasury`
 
@@ -87,16 +87,20 @@ A valid state has `n >= 2` signers, 32-byte roots, `1 <= t1 <= t2 <= m_vault < n
 
 ### Signatures
 
-Each signature names its signer, the hash of the one-time public key, a Merkle
-proof of 10 siblings and the 2144-byte Winternitz signature. The script checks
-that
+Each signature names its signer, the key's position in the signer's tree, the
+hash of the one-time public key, a Merkle proof of 10 siblings and the
+2144-byte Winternitz signature. The script checks that
 
 - signers appear in strictly increasing order, so no signer counts twice,
-- the key sits at that signer's `next_index` in that signer's tree, and
+- the key's position is at or above that signer's `next_index`, and the key
+  sits there in that signer's tree, and
 - the signature is valid over the payload below.
 
-Every signer that signs moves to its next key in the new state. A key never
-signs twice.
+In the new state each signer that signed moves to the position after the key
+it used. A key never signs twice on chain, and no key below a used one can be
+used later. A signer may skip ahead. That wastes keys but lets a signer whose
+signature never landed move on to a fresh key instead of signing a second
+message with the same one.
 
 The payload is `blake2b_256(cbor(SignedPayload))` over
 
@@ -217,6 +221,7 @@ lock the treasury. Funds sent there go to whoever builds the next transaction.
 | Transaction | Inputs                       | Outputs                                    | Withdrawals / certificates |
 |-------------|------------------------------|--------------------------------------------|----------------------------|
 | Prepare     | funding                      | change                                     | register `pq_treasury`     |
+| References  | funding                      | `pq_treasury` and the wallet script, each as a reference script | none |
 | Create      | seed, funding                | wallet with initial state                  | withdraw-0, unregister, register, mint wallet token |
 | Pay         | wallet, fee input            | wallet continuation, payout to recipient   | withdraw-0 `pq_treasury`   |
 | Queue       | wallet, fee input            | wallet continuation                        | withdraw-0 `pq_treasury`   |
@@ -241,9 +246,14 @@ lock the treasury. Funds sent there go to whoever builds the next transaction.
   every payout. Against an attacker who breaks Ed25519, payouts are still held
   by the one-time signatures. Close and rewrite rely on the one-time
   signatures alone.
-- **Transaction size.** A signature with its proof is about 2.5 KB. The
-  maximum transaction size bounds how many signatures one action can carry, so
-  `m_vault` should stay small (four or fewer).
+- **Transaction size.** A signature with its proof is about 2.5 KB, and the
+  ledger allows 16,384 bytes per transaction. Inline, the two scripts and one
+  signature do not fit (a one-signature payment measured 17,112 bytes), so
+  every signed action spends against the reference scripts. With them, a
+  one-signature payment measured 3,571 bytes and a two-signature one 6,167 on
+  the devnet. That leaves room for five signatures at most, so `m_vault`
+  should stay small (four or fewer). Whoever holds the reference outputs can
+  spend them; they are then published again.
 - **Key supply.** Each signer has 1024 keys. A signer at index 1024 can no
   longer sign, and is rotated with an `AdminUpdate`. Rotation should start well
   before that.
@@ -258,7 +268,8 @@ lock the treasury. Funds sent there go to whoever builds the next transaction.
   delay an item but never speed one up, and the ledger refuses bounds beyond
   its time horizon.
 - **Signer software.** Signers must never sign twice with one key. The
-  off-chain signer keeps a local record of used keys, and the chain refuses
-  reuse once a signature has landed. A key signed for a transaction that never
-  landed must still be treated as used.
+  off-chain signer records a key as used before it signs, signs next with the
+  first key past both its record and the chain's `next_index`, and the chain
+  refuses any key below `next_index`. A key that signed for a transaction that
+  never landed stays used, and the signer skips past it.
 - **Not audited.** This is testnet software written for a hackathon.

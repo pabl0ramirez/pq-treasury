@@ -209,6 +209,7 @@ fn sign_as(signer: Int, leaf: Int, action: Action) -> PqSignature {
 fn sign_for(ref: OutputReference, signer: Int, leaf: Int, action: Action) -> PqSignature {
   PqSignature {
     signer,
+    leaf,
     key_hash: kh(signer, leaf),
     proof: proof(signer, leaf),
     signature: wots_sign(
@@ -302,9 +303,58 @@ test pay_that_does_not_advance_the_key_refused() fail {
   pay_case(40 * ada, [1], 0, state(), PqState { ..state(), period_spent: 40 * ada }, 40 * ada, wallet.Spend, start + 10)
 }
 
+/// Key 0 of signer 1 is spent (next_index is 1). Signing with it again is
+/// refused, even with the state the script would otherwise write (moving
+/// signer 1 to key 1, where it already is).
 test pay_with_an_already_used_key_refused() fail {
   let used = PqState { ..state(), next_index: [0, 1, 0] }
-  pay_case(40 * ada, [1], 0, used, after_pay(used, [1], 40 * ada), 40 * ada, wallet.Spend, start + 10)
+  pay_case(40 * ada, [1], 0, used, PqState { ..used, period_spent: 40 * ada }, 40 * ada, wallet.Spend, start + 10)
+}
+
+/// A signer whose key 0 signed a transaction that never landed skips to key
+/// 1; the state moves past it.
+test pay_skipping_ahead_to_a_fresh_key() {
+  pay_case(40 * ada, [1], 1, state(), PqState { ..after_pay(state(), [1], 40 * ada), next_index: [0, 2, 0] }, 40 * ada, wallet.Spend, start + 10)
+}
+
+test pay_skipping_ahead_that_does_not_move_past_the_key_refused() fail {
+  pay_case(40 * ada, [1], 1, state(), after_pay(state(), [1], 40 * ada), 40 * ada, wallet.Spend, start + 10)
+}
+
+/// Signer 1 pays 40 ADA with key 0's material and proof, claiming `leaf`.
+fn pay_with_key_zero_as(leaf: Int) -> Bool {
+  let action = Pay { recipient: recipient(), amount: 40 * ada }
+  let sig =
+    PqSignature {
+      signer: 1,
+      leaf,
+      key_hash: kh(1, 0),
+      proof: proof(1, 0),
+      signature: wots_sign(key_seed(1, 0), rules.message(own, wref, action, 1, leaf)),
+    }
+  let s = state()
+  let expected = PqState { ..s, next_index: [0, leaf + 1, 0], period_spent: 40 * ada }
+  let t =
+    tx(
+      wallet_output(s, 1000 * ada),
+      [wallet_output(expected, 960 * ada), pay_to(recipient(), 40 * ada)],
+      wallet.Spend,
+      start + 10,
+      start + 10 + 600_000,
+    )
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sig] }, t)
+}
+
+/// Control for the next test: the same hand-built signature at leaf 0 pays.
+test pay_with_key_zero_built_by_hand() {
+  pay_with_key_zero_as(0)
+}
+
+/// Key 0's proof also hashes to the root under index 1024 (a height-10 path
+/// reads only the low 10 bits). Only the tree-size bound stops a signer
+/// moving its index past the tree, which would lock it out for good.
+test pay_with_a_leaf_past_the_tree_refused() fail {
+  pay_with_key_zero_as(1024)
 }
 
 test pay_with_the_next_key_after_one_use() {

@@ -73,7 +73,7 @@ const lines = [
   "}",
   "",
   ...[sigA, sigB].flatMap((g, i) => [
-    `const sig_${i}: PqSignature = PqSignature { signer: ${g.signer}, key_hash: #"${g.keyHash}", proof: [${g.proof.map((p) => `#"${p}"`).join(", ")}], signature: #"${g.signature}" }`,
+    `const sig_${i}: PqSignature = PqSignature { signer: ${g.signer}, leaf: ${g.leaf}, key_hash: #"${g.keyHash}", proof: [${g.proof.map((p) => `#"${p}"`).join(", ")}], signature: #"${g.signature}" }`,
   ]),
   "",
   "fn pay() -> Action {",

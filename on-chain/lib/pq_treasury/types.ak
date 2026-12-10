@@ -61,10 +61,14 @@ pub type PqState {
   emergency: Bool,
 }
 
-/// A signature by one signer with its next one-time key.
+/// A signature by one signer with one of its unused one-time keys.
 pub type PqSignature {
   /// Position of the signer in `signers`.
   signer: Int,
+  /// Position of the key in the signer's tree: at or above the signer's
+  /// `next_index`. Skipping ahead wastes keys but never reuses one, so a
+  /// signer whose signature never landed moves on to a fresh key.
+  leaf: Int,
   /// Hash of the one-time public key (the Merkle leaf before tagging).
   key_hash: ByteArray,
   /// Sibling hashes from the leaf up to the root, `tree_height` of them.
