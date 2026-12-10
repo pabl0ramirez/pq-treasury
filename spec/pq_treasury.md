@@ -254,6 +254,9 @@ lock the treasury. Funds sent there go to whoever builds the next transaction.
   the devnet. That leaves room for five signatures at most, so `m_vault`
   should stay small (four or fewer). Whoever holds the reference outputs can
   spend them; they are then published again.
+- **Period start at creation.** Creation checks every rule of the initial
+  state except `period_start`, which is whatever the creator sets (the client
+  sets the creation time). It only shifts when the first period ends.
 - **Key supply.** Each signer has 1024 keys. A signer at index 1024 can no
   longer sign, and is rotated with an `AdminUpdate`. Rotation should start well
   before that.

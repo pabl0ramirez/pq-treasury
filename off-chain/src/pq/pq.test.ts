@@ -36,6 +36,23 @@ describe("keychain", () => {
     expect(() => chain.sign(instance, walletRef, action, 0, 1024)).toThrow(/outside the tree/);
   });
 
+  it("restores from its cached key hashes to the same root, and signs the same", () => {
+    const restored = new Keychain(master, new MemoryUsedKeys(), 1024, chain.keyHashesHex());
+    expect(restored.root).toBe(chain.root);
+    const a = restored.sign(instance, walletRef, action, 0, 9);
+    const b = chain.sign(instance, walletRef, action, 0, 9);
+    expect(a).toEqual(b);
+  });
+
+  it("refuses a key cache from another master or of the wrong size", () => {
+    const hashes = chain.keyHashesHex();
+    expect(() => new Keychain(new Uint8Array(32).fill(8), new MemoryUsedKeys(), 1024, hashes)).toThrow(/does not belong/);
+    expect(() => new Keychain(master, new MemoryUsedKeys(), 1024, hashes.slice(1))).toThrow(/holds 1023 keys/);
+    const swapped = [...hashes];
+    swapped[512] = hashes[511];
+    expect(() => new Keychain(master, new MemoryUsedKeys(), 1024, swapped)).toThrow(/key 512/);
+  });
+
   it("derives different keys for different indexes and masters", () => {
     const a = Buffer.from(keySeed(master, 0)).toString("hex");
     expect(Buffer.from(keySeed(master, 1)).toString("hex")).not.toBe(a);

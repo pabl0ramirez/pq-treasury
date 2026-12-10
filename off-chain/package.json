@@ -1,7 +1,7 @@
 {
   "name": "pq-treasury-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard + contracts-library Settings bindings for pq-treasury — importable as a library",
+  "description": "Off-chain bindings for pq-treasury, a quantum-safe treasury on the contracts-library smart wallet, plus the generated GiftCard example. Importable as a library.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./pq": {
+      "types": "./dist/pq/index.d.ts",
+      "import": "./dist/pq/index.js"
     },
     "./node": {
       "types": "./dist/node.d.ts",

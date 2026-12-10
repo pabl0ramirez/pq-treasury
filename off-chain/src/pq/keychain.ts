@@ -14,6 +14,10 @@ import { type Action, message, type PqSignature, TREE_HEIGHT, TREE_SIZE, type Wa
 import { buildTree, proofOf } from "./merkle.js";
 
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
+const fromHex = (h: string): Uint8Array => {
+  if (!/^[0-9a-f]{64}$/.test(h)) throw new Error("a cached key hash is not 32 bytes of hex");
+  return new Uint8Array(Buffer.from(h, "hex"));
+};
 const DOMAIN = new TextEncoder().encode("PQ-TREASURY-key-v1");
 
 /** The seed of key `index`: H(domain ++ master ++ index as 4 bytes). */
@@ -49,10 +53,39 @@ export class Keychain {
   readonly keyHashes: Uint8Array[];
   private readonly levels: Uint8Array[][];
 
-  constructor(private readonly master: Uint8Array, private readonly used: UsedKeys, size: number = TREE_SIZE) {
+  /**
+   * Derive all 1024 keys from `master` (seconds of work), or take them from
+   * `cachedKeyHashes`, a copy of an earlier `keyHashes` kept beside the master
+   * secret. The cache is checked against `master` at five keys, which refuses
+   * a cache from another master. Any other change to the cache changes the
+   * Merkle root; `collectSignatures` refuses a keychain whose root is not the
+   * treasury's, and the script refuses a proof that does not reach that root,
+   * so a damaged cache cannot sign anything that lands.
+   */
+  constructor(
+    private readonly master: Uint8Array,
+    private readonly used: UsedKeys,
+    size: number = TREE_SIZE,
+    cachedKeyHashes?: readonly string[],
+  ) {
     if (size !== TREE_SIZE) throw new RangeError(`the on-chain tree holds ${TREE_SIZE} keys`);
-    this.keyHashes = Array.from({ length: size }, (_, i) => keyPairFromSeed(keySeed(master, i)).publicKeyHash);
+    if (cachedKeyHashes) {
+      if (cachedKeyHashes.length !== size) throw new Error(`the key cache holds ${cachedKeyHashes.length} keys, not ${size}`);
+      this.keyHashes = cachedKeyHashes.map(fromHex);
+      for (const i of [0, size - 1, 257, 512, 769]) {
+        if (hex(keyPairFromSeed(keySeed(master, i)).publicKeyHash) !== cachedKeyHashes[i]) {
+          throw new Error(`the key cache does not belong to this master secret (key ${i})`);
+        }
+      }
+    } else {
+      this.keyHashes = Array.from({ length: size }, (_, i) => keyPairFromSeed(keySeed(master, i)).publicKeyHash);
+    }
     this.levels = buildTree(this.keyHashes);
+  }
+
+  /** The key hashes as hex, to cache beside the master secret. */
+  keyHashesHex(): string[] {
+    return this.keyHashes.map(hex);
   }
 
   /** The Merkle root the treasury's state holds for this signer. */

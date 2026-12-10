@@ -34,6 +34,19 @@ test-integration:
     @just -f devnet/Justfile test
 
 # --- Aggregate tasks ---
+# --- Frontend (Vite + React) ---
+# Builds the on-chain blueprint and the off-chain library it imports first.
+# Connect a Cardano wallet (Lace, Eternl, ...) on preprod, create a treasury, use it.
+# The treasury app, served at http://127.0.0.1:5173
+frontend: build-on-chain build-off-chain
+    @echo '{{BOLD + CYAN}}▶ frontend · dev server · Vite{{NORMAL}}'
+    @cd frontend && if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi && npm run dev
+
+# A static production build of the app into frontend/dist (for hosting).
+build-frontend: build-on-chain build-off-chain
+    @echo '{{BOLD + CYAN}}▶ frontend · building · Vite{{NORMAL}}'
+    @cd frontend && if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi && npm run --silent build
+
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'
 
