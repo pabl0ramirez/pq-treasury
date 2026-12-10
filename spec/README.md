@@ -21,5 +21,7 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
+- [`pq_treasury.md`](pq_treasury.md), the quantum-safe treasury, a spender
+  and admin script for the contracts-library smart wallet.
 - [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
   generated project. Replace it with your own protocol's spec.
