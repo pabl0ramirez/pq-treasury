@@ -10,7 +10,7 @@ Every figure in `PQ_Treasury_pitch.pdf`, where it comes from, and when we read i
 | 3 | 39 treasury withdrawal actions submitted by Intersect in 2025 | [Intersect knowledge base, 2025 treasury withdrawal smart contracts](https://docs.intersectmbo.org/intersect-knowledge-base/archive/funding-administration-archive/intersect-administration-services/2025-treasury-withdrawal-smart-contracts) | 11 Dec 2026 |
 | 3 | "Multisig & treasury" 43.8 out of 100 | alwaystrue hackathon kickoff deck, slide 5, 10 Dec 2026, citing AlphaGrowth's DeFi audit | 10 Dec 2026 |
 | 5 | Seven preprod transactions | Sent by `frontend/scripts/browser-e2e.mjs` against pq-treasury.vercel.app; each is linked on the site and checked on preprod through Koios `tx_info` | 11 Dec 2026 |
-| 5 | 87 Aiken checks, 33 off-chain tests, 3,571 bytes | `just test` and the devnet measurement in the README | 11 Dec 2026 |
+| 5 | 93 Aiken checks, 34 off-chain tests, five refused attacks, 3,619 bytes | `just test` (devnet results in `devnet/results/pq-treasury-e2e.json` when run) and the measurement in the README | 11 Dec 2026 |
 | 7 | Sundae treasury contracts have multisig permissions, pause and resume, milestone vesting; we found no per-period limit or payout delay; signature scheme not stated | [SundaeSwap-finance/treasury-contracts](https://github.com/SundaeSwap-finance/treasury-contracts), README and `offchain/src/metadata/spec.md` | 11 Dec 2026 |
 | 9, 10 | Prices, running costs and break-even | Our proposal and our assumptions, not quotes | 11 Dec 2026 |
 
