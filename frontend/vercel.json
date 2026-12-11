@@ -1,6 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build",
+  "framework": "vite",
+  "installCommand": "npm ci --prefix ../off-chain && npm ci",
+  "buildCommand": "npm --prefix ../off-chain run build && npm run build",
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/koios/preprod/:path*", "destination": "https://preprod.koios.rest/:path*" },

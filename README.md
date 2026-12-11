@@ -85,6 +85,16 @@ there, including four attacks the scripts refuse (draining through a close
 plus a one-signature approval, paying over the allowance, executing before
 the delay, paying during an emergency).
 
+The compiled blueprint, [blueprint/plutus.json](blueprint/plutus.json), is
+committed so the app builds where Aiken is not installed. `just build`
+writes it again from the contracts, so a contract change shows up as a
+change to that file.
+
+To host the app, import this repository in Vercel with `frontend` as the
+root directory. [frontend/vercel.json](frontend/vercel.json) builds the
+off-chain library and then the app, and forwards `/koios/<network>` to
+Koios, whose public API does not answer browsers directly.
+
 The app needs no keys. Optional settings are in
 [frontend/.env.example](frontend/.env.example) (network, a Blockfrost project
 id instead of Koios, the explorer). The off-chain scripts read
