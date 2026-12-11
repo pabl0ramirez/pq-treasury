@@ -30,7 +30,7 @@ devnet/logs/
 devnet/yaci-cli.history
 
 # Frontend browser test screenshots
-frontend/e2e-shots/
+frontend/e2e-shots*/
 
 # Demo signer secrets made by off-chain/scripts/deploy-preprod.ts
 deployments/*-signers.json

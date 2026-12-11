@@ -48,6 +48,10 @@ signs twice. The full protocol, its invariants and its stated limits are in
 
 ## Live on preprod
 
+**The app is at [pq-treasury.vercel.app](https://pq-treasury.vercel.app).**
+Connect a CIP-30 wallet set to preprod (Lace, Eternl) with some test ADA
+from the [faucet](https://docs.cardano.org/cardano-testnets/tools/faucet).
+
 A demo treasury, created 2026-12-10 with 300 tADA and three signers (Treasurer, Controller, Board member). Its policy is 1 signature up to 100 ADA a day, 2 signatures up to 500 ADA a day, and 2 signatures with a 10 minute delay for anything larger. Everything below is also in [deployments/preprod.json](deployments/preprod.json).
 
 | | |
