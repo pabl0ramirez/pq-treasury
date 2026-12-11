@@ -225,6 +225,24 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
       await land("pay 40 ADA, 1 signature", payParts(p, action, 40n * ADA), member.wallet);
     }
 
+    // a2. the shared-output attack: a payout whose output is not tagged with the
+    //     wallet input, so it could also satisfy another payout in the same
+    //     transaction. Signature, state and amount are all valid; only the tag
+    //     is missing.
+    {
+      const action: Action = { action: "pay", recipient: payeeTo, amount: 40n * ADA };
+      const p = await prepared(action, [1], (st, sigs) => ({ ...st, nextIndex: bump(st, sigs), periodSpent: st.periodSpent + 40n * ADA }));
+      await refused(
+        "pay 40 ADA, output not tagged (shared-output attack)",
+        () => {
+          const parts = payParts(p, action, 40n * ADA);
+          parts[5] = output({ address: payee.address, value: [{ unit: "lovelace", quantity: (40n * ADA).toString() }] });
+          return parts;
+        },
+        member.wallet,
+      );
+    }
+
     // b. the drain: a one-signature payout approval offered beside the wallet's Close
     {
       const action: Action = { action: "pay", recipient: payeeTo, amount: 40n * ADA };
@@ -308,6 +326,12 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
     console.table(rows);
     mkdirSync("../devnet/results", { recursive: true });
     writeFileSync("../devnet/results/pq-treasury-e2e.json", JSON.stringify({ at: new Date().toISOString(), rows }, null, 2));
-    expect(rows.filter((r) => r.result === "refused").length).toBe(4);
+    expect(rows.filter((r) => r.result === "refused").map((r) => r.step)).toEqual([
+      "pay 40 ADA, output not tagged (shared-output attack)",
+      "drain: 1-signature Pay approval beside Close",
+      "pay 150 ADA, 1 signature (over allowance)",
+      "execute before the delay",
+      "pay 10 ADA during the emergency",
+    ]);
   }, 1_800_000);
 });

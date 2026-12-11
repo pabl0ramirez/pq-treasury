@@ -131,7 +131,8 @@ Merkle leaves are `blake2b_256(0x00 ++ key_hash)` and inner nodes are
   new period starts there and `period_spent` becomes `amount`. Otherwise
   `amount` is added to `period_spent`. The result must not exceed the limit.
 - The wallet loses exactly `amount` lovelace and no other asset, and an output
-  to `recipient` holds at least `amount`.
+  to `recipient` holds at least `amount` and carries the payout tag: the wallet
+  input's output reference as its inline datum.
 - The new state is the old one with the signers moved on and the period
   updated.
 
@@ -155,8 +156,8 @@ least the item's ready time, and then
 - a `Payout` runs as `Pay` does (exact outflow, output to the recipient),
   spent with `Spend`, and clears the pending item.
 - `AdminClose` requires the wallet's `Close` redeemer and one output to
-  `recipient` holding all the wallet's lovelace and every asset except the
-  burned wallet token.
+  `recipient`, carrying the payout tag, holding all the wallet's lovelace and
+  every asset except the burned wallet token.
 - `AdminUpdate` requires the wallet's `UpdatePermissions { out_ix }` redeemer.
   The output at `out_ix` stays at the wallet address with the same value, and
   its datum hashes to `new_datum_hash`. That datum must still list this script
@@ -239,6 +240,10 @@ lock the treasury. Funds sent there go to whoever builds the next transaction.
    signers approve it, and `n - m_vault + 1` signers can cancel it in that time.
 4. A one-time key signs at most once on chain.
 5. An approval applies to exactly one wallet, one state and one action.
+6. Every payout and close is paid to an output of its own. The output carries
+   the wallet input's reference as its inline datum, and no two inputs share a
+   reference, so one output never satisfies two payouts in the same
+   transaction (double satisfaction), whatever other scripts run beside it.
 
 ## Limits, stated
 
@@ -248,10 +253,10 @@ lock the treasury. Funds sent there go to whoever builds the next transaction.
   signatures alone.
 - **Transaction size.** A signature with its proof is about 2.5 KB, and the
   ledger allows 16,384 bytes per transaction. Inline, the two scripts and one
-  signature do not fit (a one-signature payment measured 17,112 bytes), so
-  every signed action spends against the reference scripts. With them, a
-  one-signature payment measured 3,571 bytes and a two-signature one 6,167 on
-  the devnet. That leaves room for five signatures at most, so `m_vault`
+  signature do not fit (a one-signature payment measured 17,112 bytes before the
+  payout tag was added), so every signed action spends against the reference
+  scripts. With them, a one-signature payment measured 3,619 bytes and a
+  two-signature one 6,215 on the devnet. That leaves room for five signatures at most, so `m_vault`
   should stay small (four or fewer). Whoever holds the reference outputs can
   spend them; they are then published again.
 - **Period start at creation.** Creation checks every rule of the initial
@@ -264,6 +269,16 @@ lock the treasury. Funds sent there go to whoever builds the next transaction.
   the recipient receives at least that much. Lovelace is fungible, so it does
   not fix which coins reach the recipient. Non-ADA assets cannot leave the
   wallet through `Pay`.
+- **Tagged payout outputs.** A payout or close output carries the payout tag
+  as its inline datum. A key address ignores it. A script address that needs a
+  datum of its own cannot be paid directly; pay a key address and forward.
+- **Found in our own review.** Until 11 December 2026 a payout only needed
+  some output to the recipient holding the amount. Two payouts to the same
+  recipient in one transaction, from two treasuries, or one beside any other
+  payment to that recipient, could count the same output, and the submitter
+  kept the difference. The tag closes it. The case is a test in
+  `on-chain/lib/pq_treasury/double_satisfaction.test.ak` and an attack the
+  devnet test sends.
 - **Close burns through the wallet.** The wallet library's close check
   requires its token to be burned. This script checks where the rest goes.
 - **Queue timing.** A queued item's ready time is the transaction's upper

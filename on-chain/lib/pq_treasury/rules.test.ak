@@ -176,6 +176,16 @@ fn wallet_output(s: PqState, lovelace: Int) -> Output {
   }
 }
 
+/// A payout output as the treasury must make it: tagged with the wallet input
+/// it is paid from.
+fn tagged_from(ref: OutputReference, address: Address, lovelace: Int) -> Output {
+  Output { ..pay_to(address, lovelace), datum: InlineDatum(rules.payout_tag(ref)) }
+}
+
+fn tagged(address: Address, lovelace: Int) -> Output {
+  tagged_from(wref, address, lovelace)
+}
+
 fn pay_to(address: Address, lovelace: Int) -> Output {
   Output {
     address,
@@ -248,7 +258,7 @@ fn pay_case(
   let t =
     tx(
       wallet_output(s, 1000 * ada),
-      [wallet_output(expected, 1000 * ada - paid), pay_to(recipient(), amount)],
+      [wallet_output(expected, 1000 * ada - paid), tagged(recipient(), amount)],
       wallet_redeemer,
       lo,
       lo + 600_000,
@@ -337,7 +347,7 @@ fn pay_with_key_zero_as(leaf: Int) -> Bool {
   let t =
     tx(
       wallet_output(s, 1000 * ada),
-      [wallet_output(expected, 960 * ada), pay_to(recipient(), 40 * ada)],
+      [wallet_output(expected, 960 * ada), tagged(recipient(), 40 * ada)],
       wallet.Spend,
       start + 10,
       start + 10 + 600_000,
@@ -395,12 +405,35 @@ test pay_to_another_address_refused() fail {
   let t =
     tx(
       wallet_output(state(), 1000 * ada),
-      [wallet_output(after_pay(state(), [1], 40 * ada), 960 * ada), pay_to(other_address(), 40 * ada)],
+      [wallet_output(after_pay(state(), [1], 40 * ada), 960 * ada), tagged(other_address(), 40 * ada)],
       wallet.Spend,
       start + 10,
       start + 600_010,
     )
   rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(1, 0, action)] }, t)
+}
+
+/// A payout output must carry the wallet input's tag, so it cannot also be
+/// counted by another payout in the same transaction.
+fn tag_case(out: Output) -> Bool {
+  let action = Pay { recipient: recipient(), amount: 40 * ada }
+  let t =
+    tx(
+      wallet_output(state(), 1000 * ada),
+      [wallet_output(after_pay(state(), [1], 40 * ada), 960 * ada), out],
+      wallet.Spend,
+      start + 10,
+      start + 600_010,
+    )
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(1, 0, action)] }, t)
+}
+
+test pay_with_untagged_output_refused() fail {
+  tag_case(pay_to(recipient(), 40 * ada))
+}
+
+test pay_with_output_tagged_for_another_wallet_refused() fail {
+  tag_case(tagged_from(OutputReference { ..wref, output_index: 7 }, recipient(), 40 * ada))
 }
 
 test signature_for_another_payout_refused() fail {
@@ -409,7 +442,7 @@ test signature_for_another_payout_refused() fail {
   let t =
     tx(
       wallet_output(state(), 1000 * ada),
-      [wallet_output(after_pay(state(), [1], 40 * ada), 960 * ada), pay_to(recipient(), 40 * ada)],
+      [wallet_output(after_pay(state(), [1], 40 * ada), 960 * ada), tagged(recipient(), 40 * ada)],
       wallet.Spend,
       start + 10,
       start + 600_010,
@@ -450,7 +483,7 @@ fn decoy_case(with_real_wallet: Bool) -> Bool {
       },
       outputs: [
         decoy_output(after_pay(state(), [1], 40 * ada), 60 * ada),
-        pay_to(recipient(), 1040 * ada),
+        tagged_from(decoy_ref, recipient(), 1040 * ada),
       ],
       redeemers: [
         Pair(transaction.Spend(wref), close),
@@ -510,7 +543,7 @@ fn execute_payout(s: PqState, paid: Int, lo: Int, sigs: List<PqSignature>) -> Bo
   let t =
     tx(
       wallet_output(s, 1000 * ada),
-      [wallet_output(PqState { ..s, pending: None }, 1000 * ada - paid), pay_to(recipient(), 800 * ada)],
+      [wallet_output(PqState { ..s, pending: None }, 1000 * ada - paid), tagged(recipient(), 800 * ada)],
       wallet.Spend,
       lo,
       lo + 600_000,
@@ -587,12 +620,18 @@ test emergency_by_one_signer_refused() fail {
 
 fn close_case(close_to: Address, recipient_lovelace: Int, wallet_redeemer: wallet.SpendRedeemer) -> Bool {
   let s = queued(AdminClose { recipient: recipient() })
-  let t = tx(wallet_output(s, 1000 * ada), [pay_to(close_to, recipient_lovelace)], wallet_redeemer, ready, ready + 600_000)
+  let t = tx(wallet_output(s, 1000 * ada), [tagged(close_to, recipient_lovelace)], wallet_redeemer, ready, ready + 600_000)
   rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
 }
 
 test close_after_the_delay_pays_the_named_recipient() {
   close_case(recipient(), 1000 * ada, wallet.Close)
+}
+
+test close_with_untagged_output_refused() fail {
+  let s = queued(AdminClose { recipient: recipient() })
+  let t = tx(wallet_output(s, 1000 * ada), [pay_to(recipient(), 1000 * ada)], wallet.Close, ready, ready + 600_000)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
 }
 
 test close_paying_someone_else_refused() fail {

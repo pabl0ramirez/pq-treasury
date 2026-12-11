@@ -342,6 +342,16 @@ export interface ActionInput {
   walletScript?: ScriptSource;
 }
 
+/**
+ * The inline datum a payout or close output carries: the reference of the
+ * wallet input it is paid from (rules.payout_tag). The script refuses a payout
+ * whose output lacks it, so two payouts in one transaction can never be
+ * satisfied by one output.
+ */
+export function payoutTag(walletUtxo: UTxO): Data {
+  return mConStr0([walletUtxo.input.txHash, BigInt(walletUtxo.input.outputIndex)]);
+}
+
 /** A spend of the wallet that pq_treasury approves as its spender. */
 export function actionParts(p: ActionInput): PartEntry[] {
   const before = p.walletUtxo.output.amount;
@@ -375,7 +385,13 @@ export function actionParts(p: ActionInput): PartEntry[] {
       redeemer: { data: walletSpendRedeemer() },
     }),
     referenceInput({ utxo: p.settingsUtxo }),
-    p.payout ? output({ address: p.payout.address, value: [{ unit: "lovelace", quantity: p.payout.lovelace.toString() }] }) : [],
+    p.payout
+      ? output({
+          address: p.payout.address,
+          value: [{ unit: "lovelace", quantity: p.payout.lovelace.toString() }],
+          datum: { type: "inline", data: payoutTag(p.walletUtxo) },
+        })
+      : [],
     output({
       label: "wallet",
       address: p.walletUtxo.output.address,
@@ -429,7 +445,7 @@ export function executeCloseParts(
   return [
     validity({ from: bounds.lower, until: bounds.upper }),
     closeParts(s, d, walletUtxo, redeemerToData({ action: "execute" }, []), refs),
-    output({ address: recipient, value: kept }),
+    output({ address: recipient, value: kept, datum: { type: "inline", data: payoutTag(walletUtxo) } }),
   ];
 }
 

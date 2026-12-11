@@ -177,6 +177,16 @@ export function refusedAsEarly(e: unknown): boolean {
   return !!m && BigInt(m[2]) < BigInt(m[1]);
 }
 
+/**
+ * True when the submit API reports that it could not reach its node (Koios
+ * answers "TxCmdTxSubmitConnectionError"). Sending the same signed bytes again
+ * is safe either way: one transaction can land at most once, whether or not an
+ * earlier attempt reached the node.
+ */
+export function submitterUnreachable(e: unknown): boolean {
+  return /TxCmdTxSubmitConnectionError/.test(errorTexts(e));
+}
+
 export class TreasuryClient {
   private readonly now: () => Promise<number>;
   private readonly window: { back: number; ahead: number };
@@ -214,8 +224,9 @@ export class TreasuryClient {
 
   /**
    * Submits, and sends the same signed bytes again while the only refusal is
-   * that the node is behind the transaction's lower bound. Resending the same
-   * transaction cannot make a second one land.
+   * that the node is behind the transaction's lower bound, or that the submit
+   * API could not reach its node. Resending the same transaction cannot make a
+   * second one land.
    */
   private async submitPatiently(built: BuiltTx): Promise<void> {
     const deadline = Date.now() + 120_000;
@@ -224,7 +235,7 @@ export class TreasuryClient {
         await built.submit();
         return;
       } catch (e) {
-        if (!refusedAsEarly(e) || Date.now() > deadline) throw e;
+        if (!(refusedAsEarly(e) || submitterUnreachable(e)) || Date.now() > deadline) throw e;
         await new Promise((r) => setTimeout(r, 10_000));
       }
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { refusedAsEarly, tokenNameHex } from "./client.js";
+import { refusedAsEarly, submitterUnreachable, tokenNameHex } from "./client.js";
 
 // The refusal text a preprod node gave through Koios's submittx, 2026-12-10,
 // for a transaction whose lower bound was ahead of that node's slot.
@@ -45,5 +45,14 @@ describe("tokenNameHex", () => {
 
   it("refuses an empty name", () => {
     expect(() => tokenNameHex("")).toThrow();
+  });
+});
+
+describe("submitterUnreachable", () => {
+  it("is true for the connection error and false for ledger refusals", () => {
+    const cause = '{"data":{"contents":{"contents":"Network.Socket.connect: <socket: 14>: does not exist (No such file or directory)","tag":"TxCmdTxSubmitConnectionError"},"tag":"TxSubmitFail"},"status":400}';
+    expect(submitterUnreachable(new Error("the ledger refused the transaction", { cause }))).toBe(true);
+    expect(submitterUnreachable(new Error("BadInputsUTxO"))).toBe(false);
+    expect(submitterUnreachable(undefined)).toBe(false);
   });
 });

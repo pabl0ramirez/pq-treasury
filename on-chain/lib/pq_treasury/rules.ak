@@ -224,37 +224,60 @@ fn upper(self: Transaction) -> Int {
   t
 }
 
+/// The datum a payout or close output carries: the reference of the wallet
+/// input it is paid from. The ledger never lets two inputs share a reference,
+/// so two payouts this script approves in one transaction can never count the
+/// same output (double satisfaction). Another script that does not check such
+/// a tag could still count this output as its own; that puts its funds at
+/// risk, not this wallet's.
+pub fn payout_tag(wallet_ref: OutputReference) -> Data {
+  let tag: Data = wallet_ref
+  tag
+}
+
 /// The wallet paid exactly `amount` lovelace out, kept every other asset, and
-/// an output to `recipient` carries at least `amount`.
+/// an output to `recipient` tagged with this wallet input carries at least
+/// `amount`.
 pub fn paid_out(
   before: Assets,
   after: Assets,
   outputs: List<Output>,
   recipient: Address,
   amount: Int,
+  wallet_ref: OutputReference,
 ) -> Bool {
+  let tag = InlineDatum(payout_tag(wallet_ref))
   and {
     amount > 0,
     assets.lovelace_of(before) - assets.lovelace_of(after) == amount,
     assets.without_lovelace(before) == assets.without_lovelace(after),
     list.any(
       outputs,
-      fn(o) { o.address == recipient && assets.lovelace_of(o.value) >= amount },
+      fn(o) {
+        o.address == recipient && o.datum == tag && assets.lovelace_of(o.value) >= amount
+      },
     ),
   }
 }
 
-/// On close, one output to `recipient` holds all the wallet's lovelace and
-/// every asset except the wallet's own token, which is burned.
-fn closed_to(wallet_output: Output, outputs: List<Output>, recipient: Address) -> Bool {
+/// On close, one output to `recipient`, tagged with the wallet input, holds
+/// all the wallet's lovelace and every asset except the wallet's own token,
+/// which is burned.
+fn closed_to(
+  wallet_output: Output,
+  outputs: List<Output>,
+  recipient: Address,
+  wallet_ref: OutputReference,
+) -> Bool {
   expect Script(policy) = wallet_output.address.payment_credential
+  let tag = InlineDatum(payout_tag(wallet_ref))
   let kept =
     assets.flatten(wallet_output.value)
       |> list.filter(fn(a) { a.1st != assets.ada_policy_id && a.1st != policy })
   list.any(
     outputs,
     fn(o) {
-      o.address == recipient && assets.lovelace_of(o.value) >= assets.lovelace_of(
+      o.address == recipient && o.datum == tag && assets.lovelace_of(o.value) >= assets.lovelace_of(
         wallet_output.value,
       ) && list.all(
         kept,
@@ -356,7 +379,7 @@ fn authorize_existing(
         k >= policy.t1,
         signed,
         spent <= cap,
-        paid_out(w.output.value, c.value, self.outputs, recipient, amount),
+        paid_out(w.output.value, c.value, self.outputs, recipient, amount, w.output_reference),
         own_state(c, own_hash) == PqState {
           ..state,
           next_index: bumped,
@@ -397,13 +420,13 @@ fn authorize_existing(
           let c = continuation(self.outputs, w.output.address, own_hash)
           and {
             is_spend(wallet_spend),
-            paid_out(w.output.value, c.value, self.outputs, recipient, amount),
+            paid_out(w.output.value, c.value, self.outputs, recipient, amount, w.output_reference),
             own_state(c, own_hash) == PqState { ..state, pending: None },
           }
         }
         AdminClose { recipient } ->
           when wallet_spend is {
-            wallet.Close -> closed_to(w.output, self.outputs, recipient)
+            wallet.Close -> closed_to(w.output, self.outputs, recipient, w.output_reference)
             _ -> False
           }
         AdminUpdate { new_datum_hash } ->
