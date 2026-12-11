@@ -4,7 +4,7 @@ import { txLink } from "./chain";
 
 // The attacks the devnet test sends (devnet/results/pq-treasury-e2e.json).
 const ATTACKS: { name: string; what: string; found?: boolean }[] = [
-  { name: "Share one payout output", what: "Two payouts to one recipient count the same output, and whoever submits keeps the other. Every payout output now carries its own tag.", found: true },
+  { name: "Share one payout output", what: "A payout whose output carries no tag, so it could also count for a second payout to the same recipient and the submitter would keep one. Each payout output must now name the wallet input it is paid from.", found: true },
   { name: "Drain through a close", what: "A one-signature payout approval offered beside the wallet's close." },
   { name: "Pay over the allowance", what: "150 ADA with one signature, above the 100 ADA daily limit." },
   { name: "Run a vault payout early", what: "A queued 800 ADA payout executed before its wait is over." },
