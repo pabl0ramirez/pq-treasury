@@ -2,16 +2,25 @@ import { useState, type ReactNode } from "react";
 
 import { txLink } from "./chain";
 
-// Transactions the browser test sent through the live site on 11 December 2026
-// (preprod). Each hash is a real transaction; the explorer link proves it.
+// The attacks the devnet test sends (devnet/results/pq-treasury-e2e.json).
+const ATTACKS: { name: string; what: string; found?: boolean }[] = [
+  { name: "Share one payout output", what: "Two payouts to one recipient count the same output, and whoever submits keeps the other. Every payout output now carries its own tag.", found: true },
+  { name: "Drain through a close", what: "A one-signature payout approval offered beside the wallet's close." },
+  { name: "Pay over the allowance", what: "150 ADA with one signature, above the 100 ADA daily limit." },
+  { name: "Run a vault payout early", what: "A queued 800 ADA payout executed before its wait is over." },
+  { name: "Pay during an emergency", what: "A 10 ADA payment after the switch is raised." },
+];
+
+// Transactions the browser test sent through this app, built from the commit
+// that added the payout tag, on 11 December 2026 (preprod). Each hash is a real transaction; the explorer link proves it.
 const RUN: { what: string; detail: string; hash: string }[] = [
-  { what: "Created", detail: "Three signers, 200 tADA. The last of four creation transactions", hash: "74edfdcc004667e82b9bbd8204bb5b0720fb5bae2d6c487e6bea41960c2e1f4c" },
-  { what: "Paid 10 tADA", detail: "One signature, inside the daily allowance", hash: "938da4df2c673e0a1d28211f1cad744575e91beb09aea4fa060687ded7b15b6a" },
-  { what: "Queued 50 tADA", detail: "Two signatures, into the vault", hash: "e27f693f89d8c8ab6da6c336622abd1d48a099c3f85dedf942327e693364babc" },
-  { what: "Paid out the 50", detail: "After the delay, no new signer approval needed", hash: "dc4241ef779b5f6c6314e62134a4f2cac59c8ccd5bf93dc0df82c29586711403" },
-  { what: "Emergency switch raised", detail: "Two signatures, direct payments off", hash: "4a425e7d7bf7e2bbf7b886d5494d1d2628fe0837d8d49521b9d797e31b4a619b" },
-  { what: "Close queued", detail: "Two signatures, waits out the delay", hash: "3ba7724e61a5d946e00fcfa8d2ed37478d51fcf24827a6920b057b1bc61e32f3" },
-  { what: "Closed", detail: "The remaining 140 tADA returned, the wallet token burned", hash: "12ec8b6e5df67470e708b8ef21555e5fe398601c4a8b36574af3dd7a15458a3b" },
+  { what: "Created", detail: "Three signers, 200 tADA. The last of four creation transactions", hash: "b3183867619c045590161b8498711b5f28c098e6fe5873230ba155ab9f14220d" },
+  { what: "Paid 10 tADA", detail: "One signature, inside the daily allowance", hash: "d7679e2797963029caa8418f6a3a710dbe4788994f2c974e1e97b14a6076c6dc" },
+  { what: "Queued 50 tADA", detail: "Two signatures, into the vault", hash: "94094dec6a28eac611d8c7f9f0fa41fe44d5a2478823f15f01db431b63fd3b8c" },
+  { what: "Paid out the 50", detail: "After the delay, no new signer approval needed", hash: "49c48ea13efe593a1ac9ac39805798ae65718984fa0da103c8e0473a4e90002e" },
+  { what: "Emergency switch raised", detail: "Two signatures, direct payments off", hash: "9eafd33fe9405be0151813742a7a45956a066bce2adf3b2e43e1252ab5dd7bf0" },
+  { what: "Close queued", detail: "Two signatures, waits out the delay", hash: "8b1688e0616f3d24201d5dc0516236217085f2ff0519240d8ec75d17f8e130b2" },
+  { what: "Closed", detail: "The remaining 140 tADA returned, the wallet token burned", hash: "1056b7a0a41f84b11e4106c5193c6d23903646661f3158ed54db4b2e7dfac827" },
 ];
 
 const REPO = "https://github.com/pabl0ramirez/pq-treasury";
@@ -181,11 +190,11 @@ export function Landing({ app }: { app: ReactNode }) {
             <p className="eyebrow">Seen on preprod</p>
             <h2>Every step is a real transaction.</h2>
             <p className="sub">
-              On 11 December 2026 our browser test drove this site with a test wallet. It created a treasury, used every
-              tier, raised the emergency switch and closed it. Click any step to open it in the explorer.
+              On 11 December 2026 our browser test drove this app, with the payout tag in place, using a test wallet. It
+              created a treasury, used every tier, raised the emergency switch and closed it. Click any step to open it in the explorer.
             </p>
             <p className="sub">
-              A demo treasury holding 300 tADA, made on 10 December, is listed in the{" "}
+              A demo treasury holding 300 tADA, made on 11 December, is listed in the{" "}
               <a href={`${REPO}#live-on-preprod`} target="_blank" rel="noreferrer">README</a>.
             </p>
           </div>
@@ -200,6 +209,29 @@ export function Landing({ app }: { app: ReactNode }) {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      <section className="band light" id="attacks">
+        <div className="wrap">
+          <p className="eyebrow">Tried and refused</p>
+          <h2>Five attacks, sent as real transactions.</h2>
+          <p className="sub">
+            Our devnet test builds each one with valid keys and sends it. The contract refuses all five. We found the
+            first in our own review on 11 December 2026 and fixed it the same day.
+          </p>
+          <div className="attacks">
+            {ATTACKS.map((a) => (
+              <div className="attack" key={a.name}>
+                <div className="attack-head">
+                  <span className="attack-name">{a.name}</span>
+                  {a.found && <span className="attack-found">found and fixed</span>}
+                </div>
+                <p>{a.what}</p>
+                <code>script evaluation failed</code>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -237,7 +269,7 @@ export function Landing({ app }: { app: ReactNode }) {
           <ul className="facts">
             <li><b>1,024</b><span>one-time keys per signer, behind one Merkle root</span></li>
             <li><b>Never twice</b><span>the chain keeps each signer's next key and refuses any below it</span></li>
-            <li><b>3,571 bytes</b><span>a one-signature payment on our devnet, with reference scripts, against the ledger's 16,384</span></li>
+            <li><b>3,619 bytes</b><span>a one-signature payment on our devnet, with reference scripts, against the ledger's 16,384</span></li>
             <li><b>Two scripts</b><span>IOG's smart wallet holds the funds, our validator approves every payout and close</span></li>
           </ul>
         </div>

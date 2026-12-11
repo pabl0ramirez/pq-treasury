@@ -170,3 +170,12 @@ td { padding: 6px 8px; border-bottom: 1px solid var(--line); }
   .ex-head { padding-top: 40px; }
 }
 .app-band .card h2 { font-family: inherit; font-size: 1.3rem; font-weight: 700; letter-spacing: 0; margin: 0 0 8px; }
+
+/* Attacks the devnet test sends, each refused */
+.attacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-top: 28px; }
+.attack { background: #0b1220; color: #dfe7f0; border-radius: 14px; padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 10px; border: 1px solid rgba(148, 163, 184, 0.16); }
+.attack-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.attack-name { font-weight: 650; font-size: 1rem; color: #f5f3ee; }
+.attack-found { font: 600 0.68rem "JetBrains Mono Variable", monospace; letter-spacing: 0.06em; text-transform: uppercase; color: #fde68a; background: rgba(251, 191, 36, 0.14); padding: 3px 8px; border-radius: 999px; }
+.attack p { margin: 0; font-size: 0.9rem; line-height: 1.45; color: #aebbcc; flex: 1; }
+.attack code { font: 500 0.78rem "JetBrains Mono Variable", monospace; color: #fca5a5; background: rgba(248, 113, 113, 0.12); padding: 6px 10px; border-radius: 8px; align-self: flex-start; }
