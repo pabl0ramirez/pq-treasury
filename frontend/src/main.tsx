@@ -1,4 +1,7 @@
 import "./polyfills";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/fraunces";
+import "@fontsource-variable/jetbrains-mono";
 import "./styles.css";
 
 import { StrictMode } from "react";

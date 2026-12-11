@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { addressLink, connect, installedWallets, NETWORK, provider, providerName, type InstalledWallet } from "./chain";
 import { CreateTreasury } from "./Create";
 import { ada, errorText, short } from "./format";
+import { Landing } from "./Landing";
 import { forgetRecord, listRecords, recordId, restoreBackup, treasuryTitle } from "./store";
 import { TreasuryView } from "./Treasury";
 
@@ -34,6 +35,9 @@ export function App() {
   useEffect(() => {
     void refreshBalance();
   }, [session]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [open]);
 
   const onConnect = async (id: string) => {
     setError(undefined);
@@ -58,11 +62,12 @@ export function App() {
   };
 
   const current = records.find((r) => recordId(r) === open);
+  const home = !current && !(open === "new" && session);
 
-  return (
-    <div className="page">
-      <header className="top">
+  const header = (
+      <header className={home ? "top on-dark" : "top"}>
         <button className="brand" onClick={() => setOpen(undefined)}>
+          <span className="mark" aria-hidden="true" />
           PQ Treasury
         </button>
         <span className="badge">{NETWORK} testnet</span>
@@ -86,8 +91,24 @@ export function App() {
           <span className="muted">No Cardano wallet found in this browser (Lace, Eternl, …)</span>
         )}
       </header>
+  );
 
-      {error && <p className="error">{error}</p>}
+  const errorBox = error && <p className="error">{error}</p>;
+
+  if (home) {
+    return (
+      <>
+        <div className="top-wrap">{header}</div>
+        {errorBox && <div className="wrap">{errorBox}</div>}
+        <Landing app={treasuriesCard()} />
+      </>
+    );
+  }
+
+  return (
+    <div className="page">
+      {header}
+      {errorBox}
 
       {open === "new" && session ? (
         <CreateTreasury
@@ -101,75 +122,53 @@ export function App() {
         />
       ) : current ? (
         <TreasuryView key={recordId(current)} record={current} session={session} onChanged={() => void refreshBalance()} />
-      ) : (
-        <main className="home">
-          <section className="hero">
-            <h1>A Cardano treasury that does not depend on signatures quantum computers can break</h1>
-            <p>
-              Funds sit in an IOG smart wallet. Every payout and every close also needs one-time signatures from the
-              treasury's signers. They are hash-based (Winternitz over BLAKE2b-256), so their security rests on properties of
-              the hash function, which no known quantum algorithm breaks. Small payments go through fast, large ones wait in a
-              vault where the signers can cancel them, and an emergency switch stops direct payments.
-            </p>
-            <ul className="tiers">
-              <li>
-                <b>Allowance.</b> One signer, up to a daily cap.
-              </li>
-              <li>
-                <b>Operational.</b> More signers, a higher daily cap.
-              </li>
-              <li>
-                <b>Vault.</b> Anything larger waits out a delay and can be cancelled.
-              </li>
-            </ul>
-          </section>
-
-          <section className="card">
-            <h2>Your treasuries</h2>
-            {records.length === 0 && <p className="muted">None in this browser yet.</p>}
-            <ul className="list">
-              {records.map((r) => (
-                <li key={recordId(r)}>
-                  <button className="link" onClick={() => setOpen(recordId(r))}>
-                    {treasuryTitle(r)} · {r.signerNames.length} signers · created{" "}
-                    {short(r.createdTx, 6)}
-                  </button>
-                  <button
-                    className="quiet"
-                    onClick={() => {
-                      if (confirm("Forget this treasury in this browser? Its signers' secrets stay stored; keep a backup.")) {
-                        forgetRecord(recordId(r));
-                        setRecords(listRecords());
-                      }
-                    }}
-                  >
-                    forget
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="row">
-              <button className="primary" disabled={!session} onClick={() => setOpen("new")} title={session ? "" : "Connect a wallet first"}>
-                Create a treasury
-              </button>
-              <label className="button">
-                Import a backup
-                <input type="file" accept="application/json" hidden onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) void onImport(f);
-                  }}
-                />
-              </label>
-            </div>
-            {!session && <p className="muted">Connect a {NETWORK} wallet with some test ADA to create one.</p>}
-          </section>
-
-          <footer className="muted small">
-            Chain data from {providerName}. Testnet only: the contracts are not audited.
-          </footer>
-        </main>
-      )}
+      ) : null}
     </div>
   );
+
+  function treasuriesCard() {
+    return (
+      <section className="card">
+        <h2>Your treasuries</h2>
+        {records.length === 0 && <p className="muted">None in this browser yet.</p>}
+        <ul className="list">
+          {records.map((r) => (
+            <li key={recordId(r)}>
+              <button className="link" onClick={() => setOpen(recordId(r))}>
+                {treasuryTitle(r)} · {r.signerNames.length} signers · created{" "}
+                {short(r.createdTx, 6)}
+              </button>
+              <button
+                className="quiet"
+                onClick={() => {
+                  if (confirm("Forget this treasury in this browser? Its signers' secrets stay stored; keep a backup.")) {
+                    forgetRecord(recordId(r));
+                    setRecords(listRecords());
+                  }
+                }}
+              >
+                forget
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div className="row">
+          <button className="primary" disabled={!session} onClick={() => setOpen("new")} title={session ? "" : "Connect a wallet first"}>
+            Create a treasury
+          </button>
+          <label className="button">
+            Import a backup
+            <input type="file" accept="application/json" hidden onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void onImport(f);
+              }}
+            />
+          </label>
+        </div>
+        {!session && <p className="muted">Connect a {NETWORK} wallet at the top of the page to create one.</p>}
+        <p className="muted small">Chain data from {providerName}.</p>
+      </section>
+    );
+  }
 }
