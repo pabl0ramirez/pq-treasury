@@ -180,6 +180,7 @@ export function CreateTreasury({ session, onCreated, onCancel }: { session: Sess
         </div>
         <p className="muted small">
           {n - m + 1} of {n} signers can cancel anything queued in the vault, and {m} can raise the emergency switch.
+          {m === 1 && " With 1, one signer's keys can queue a close of the whole treasury that the other signers cannot cancel. Choose 2 or more to rule that out."}
           {amounts && !problem && ` Setup costs a few ADA in fees and deposits on top of the ${ada(amounts.deposit)} deposit.`}
         </p>
       </fieldset>

@@ -148,7 +148,9 @@ export function Landing({ app }: { app: ReactNode }) {
             <button className="solid" onClick={() => go("app")}>Open the app</button>
             <button className="ghost" onClick={() => go("receipts")}>See it on chain</button>
           </div>
-          <p className="fine"><b>Testnet only. The contracts are not audited.</b></p>
+          <p className="fine">
+            When the vault needs two or more signers, as in the example. <b>Testnet only. The contracts are not audited.</b>
+          </p>
           <Example />
         </div>
       </section>
@@ -159,7 +161,7 @@ export function Landing({ app }: { app: ReactNode }) {
           <h2>Every payout needs two kinds of key.</h2>
           <p className="sub">
             The treasury's wallet key, and one-time signatures from its signers. The policy decides how many signatures and
-            how much. Here is what each loss costs, with the example's policy.
+            how much. Here is what each loss costs with the example's policy, and one setting to avoid.
           </p>
           <div className="loss">
             <div className="row-h"><span>They have</span><span>They can move</span></div>
@@ -167,6 +169,7 @@ export function Landing({ app }: { app: ReactNode }) {
             <div><span>One signer's keys alone</span><b className="good">Nothing</b></div>
             <div><span>A quantum computer that breaks every Ed25519 key</span><b className="good">Nothing. The one-time signatures rest on the hash function, not on Ed25519</b></div>
             <div><span>The wallet key and one signer</span><b className="warn">Up to 100 ADA a day, until the switch is raised</b></div>
+            <div><span>A vault threshold of 1, and one signer's keys</span><b className="bad">A close of the whole treasury that the others cannot cancel. Choose 2 or more</b></div>
             <div><span>The wallet key and two signers</span><b className="bad">What the policy allows two signers. Choose the thresholds for the keys you could lose together</b></div>
           </div>
         </div>
