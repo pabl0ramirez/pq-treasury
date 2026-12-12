@@ -46,6 +46,75 @@ the next usable index per signer and refuses any key below it, so no key
 signs twice. The full protocol, its invariants and its stated limits are in
 [spec/pq_treasury.md](spec/pq_treasury.md).
 
+## The five criteria, and where to check each
+
+| Criterion | What PQ Treasury does | Where to check |
+|---|---|---|
+| Technical execution | One validator that is both a spender the smart wallet must run on every payout and the wallet's admin. Merkle trees of one-time keys with an on-chain index per signer, so no key signs twice. Every signed action spends against reference scripts to stay under the 16,384 byte transaction limit | [on-chain/validators/pq_treasury.ak](on-chain/validators/pq_treasury.ak), [on-chain/lib/pq_treasury/](on-chain/lib/pq_treasury/), [Measured](#measured) |
+| Innovation | Every approval is a hash-based one-time signature, so a quantum computer that breaks Ed25519 cannot approve a payout, a close or a rewrite. Limits per period, a cancellable wait for large payouts and an emergency switch sit in the same contract | [spec/pq_treasury.md](spec/pq_treasury.md), [pitch](pitch/PQ_Treasury_pitch.pdf) |
+| Completion | A live app on preprod, a demo treasury with its addresses and policy ids below, and a browser test that drives the app on preprod. `just build` and `just test` run the contracts, the off-chain library and the devnet end to end | [Live on preprod](#live-on-preprod), [Run it](#run-it) |
+| Security | 93 Aiken checks and 34 off-chain tests, five attacks the scripts refuse on a devnet (listed below), stated invariants and stated limits, and a double satisfaction flaw we found in our own review and closed with a test | [Attacks the contract refuses](#attacks-the-contract-refuses), [spec invariants](spec/pq_treasury.md#invariants) |
+| Tools | Generated with cardano-init 0.6.0 (its first commit is this repository's first). The contracts-library smart wallet and Settings are used unchanged through `@contracts-library/meshjs` 0.2.0, and `pq_treasury` plugs in where the library expects a delegated spender | [What is new and what is reused](#what-is-new-and-what-is-reused), [Notes on the tools](#notes-on-cardano-init-and-the-contracts-library) |
+
+How it would earn, who pays and the road to mainnet are in the
+[pitch](pitch/PQ_Treasury_pitch.pdf), with a source for every figure in
+[pitch/SOURCES.md](pitch/SOURCES.md). In short, the contract stays open
+source and the product is the signer that generates, tracks and backs up the
+one-time keys on each treasury's own machines.
+
+## What is new and what is reused
+
+| Reused, unchanged | Licence |
+|---|---|
+| IOG contracts-library smart wallet and Settings (Aiken v0.2.0, `@contracts-library/meshjs` 0.2.0) | Apache-2.0 |
+| HarmonicLabs Winternitz signatures, on-chain verifier and off-chain signer, byte-identical copies at commit `dd4d03d` | Apache-2.0 |
+| cardano-init 0.6.0 scaffold (Justfiles, devnet harness) | Apache-2.0 |
+| MeshJS `@meshsdk/core` 2.0.1 | Apache-2.0 |
+
+New for this hackathon, all of it judged
+- the `pq_treasury` validator and its library (state rules, Merkle proofs, types) with their tests;
+- the off-chain transaction builders, the one-time key signer and keychain, and `TreasuryClient`;
+- the devnet end to end test with its attacks, and the browser test on preprod;
+- the app in `frontend/`, the landing page and the pitch.
+
+The gift card example cardano-init generates is still in the repository and
+is not ours. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has every
+licence.
+
+## Attacks the contract refuses
+
+Each runs against the deployed scripts on a local devnet in
+[off-chain/src/pq/treasury.integration.test.ts](off-chain/src/pq/treasury.integration.test.ts),
+and the test fails unless the ledger refuses it.
+
+| Attack | Why it fails |
+|---|---|
+| Drain the wallet through Close with a one-signature payment approval | Close needs the vault quorum and the delay, and an approval binds to exactly one action |
+| Pay 40 ADA to an output that is not tagged, so two payouts could share it | Every payout output must carry its wallet input's reference as an inline datum (also `on-chain/lib/pq_treasury/double_satisfaction.test.ak`) |
+| Pay 150 ADA with one signature | Over the allowance tier for one signature |
+| Execute a queued payout before its delay | The queue holds it until the delay has passed |
+| Pay 10 ADA while the emergency switch is raised | `Pay` is off during an emergency |
+
+## Notes on cardano-init and the contracts-library
+
+What we met while building, for the teams that maintain them.
+
+- cardano-init 0.6.0 pinned contracts-library-aiken v0.1.0 on chain and
+  `@contracts-library/meshjs` 0.2.0 off chain, while `aiken.toml` asks for the
+  two to be bumped together. Our first work commit bumps the Aiken side to
+  v0.2.0.
+- A one-time signature with its Merkle proof is about 2.5 KB. Inline, the
+  wallet script, our script and one signature measured 17,112 bytes, over the
+  ledger's 16,384. Publishing both as reference scripts at creation brought a
+  one-signature payment to 3,619 bytes. A note on this in the library's docs
+  would help anyone adding a heavy delegated spender.
+- Koios's public API does not answer browsers directly, so the app forwards
+  `/koios/<network>` through its host ([frontend/vercel.json](frontend/vercel.json)).
+- On preprod, Koios relayed `OutsideValidityIntervalUTxO` for a transaction
+  whose lower bound its node had not reached yet. The client now sends the
+  same signed bytes again until that node catches up (`refusedAsEarly` in
+  [off-chain/src/pq/client.ts](off-chain/src/pq/client.ts)).
+
 ## Live on preprod
 
 **The app is at [pq-treasury.vercel.app](https://pq-treasury.vercel.app).**
