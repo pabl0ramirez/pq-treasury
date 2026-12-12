@@ -53,7 +53,7 @@ signs twice. The full protocol, its invariants and its stated limits are in
 | Technical execution | One validator that is both a spender the smart wallet must run on every payout and the wallet's admin. Merkle trees of one-time keys with an on-chain index per signer, so no key signs twice. Every signed action spends against reference scripts to stay under the 16,384 byte transaction limit | [on-chain/validators/pq_treasury.ak](on-chain/validators/pq_treasury.ak), [on-chain/lib/pq_treasury/](on-chain/lib/pq_treasury/), [Measured](#measured) |
 | Innovation | Every approval is a hash-based one-time signature, so a quantum computer that breaks Ed25519 cannot approve a payout, a close or a rewrite. Limits per period, a cancellable wait for large payouts and an emergency switch sit in the same contract | [spec/pq_treasury.md](spec/pq_treasury.md), [pitch](pitch/PQ_Treasury_pitch.pdf) |
 | Completion | A live app on preprod, a demo treasury with its addresses and policy ids below, and a browser test that drives the app on preprod. `just build` and `just test` run the contracts, the off-chain library and the devnet end to end | [Live on preprod](#live-on-preprod), [Run it](#run-it) |
-| Security | 93 Aiken checks and 34 off-chain tests, five attacks the scripts refuse on a devnet (listed below), stated invariants and stated limits, and a double satisfaction flaw we found in our own review and closed with a test | [Attacks the contract refuses](#attacks-the-contract-refuses), [spec invariants](spec/pq_treasury.md#invariants) |
+| Security | 93 Aiken checks and 34 off-chain tests, five attacks the scripts refuse on a devnet and, sent straight to a preprod node, on preprod (listed below and in [SECURITY.md](SECURITY.md)), stated invariants and stated limits, and a double satisfaction flaw we found in our own review and closed with a test | [Attacks the contract refuses](#attacks-the-contract-refuses), [spec invariants](spec/pq_treasury.md#invariants) |
 | Tools | Generated with cardano-init 0.6.0 (its first commit is this repository's first). The contracts-library smart wallet and Settings are used unchanged through `@contracts-library/meshjs` 0.2.0, and `pq_treasury` plugs in where the library expects a delegated spender | [What is new and what is reused](#what-is-new-and-what-is-reused), [Notes on the tools](#notes-on-cardano-init-and-the-contracts-library) |
 
 How it would earn, who pays and the road to mainnet are in the
@@ -85,7 +85,9 @@ licence.
 
 Each runs against the deployed scripts on a local devnet in
 [off-chain/src/pq/treasury.integration.test.ts](off-chain/src/pq/treasury.integration.test.ts),
-and the test fails unless the ledger refuses it.
+and the test fails unless the ledger refuses it. The same five were sent to a preprod node on
+12 December by [off-chain/scripts/attacks-preprod.ts](off-chain/scripts/attacks-preprod.ts), and the node refused all five.
+Every transaction, the node's replies and the contract line behind each refusal are in [SECURITY.md](SECURITY.md).
 
 | Attack | Why it fails |
 |---|---|
