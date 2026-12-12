@@ -11,7 +11,8 @@ Every figure in `PQ_Treasury_pitch.pdf`, where it comes from, and when we read i
 | 3 | "Multisig & treasury" 43.8 out of 100 | alwaystrue hackathon kickoff deck, slide 5, 10 Dec 2026, citing AlphaGrowth's DeFi audit | 10 Dec 2026 |
 | 5 | Seven preprod transactions | Sent by `frontend/scripts/browser-e2e.mjs` against pq-treasury.vercel.app; each is linked on the site and checked on preprod through Koios `tx_info` | 11 Dec 2026 |
 | 5 | 93 Aiken checks, 34 off-chain tests, five refused attacks, 3,619 bytes | `just test` (devnet results in `devnet/results/pq-treasury-e2e.json` when run) and the measurement in the README | 11 Dec 2026 |
-| 7 | Sundae treasury contracts have multisig permissions, pause and resume, milestone vesting; we found no per-period limit or payout delay; signature scheme not stated | [SundaeSwap-finance/treasury-contracts](https://github.com/SundaeSwap-finance/treasury-contracts), README and `offchain/src/metadata/spec.md` | 11 Dec 2026 |
-| 9, 10 | Prices, running costs and break-even | Our proposal and our assumptions, not quotes | 11 Dec 2026 |
+| 7 | Five attack transactions refused by a preprod node with `PlutusFailure` from our script (hash 6f356972…), 13 honest transactions landed | Sent by `off-chain/scripts/attacks-preprod.ts`; each row, tx hash and the node's reply in `deployments/preprod-attacks.json` and SECURITY.md; landed ones checked and refused ones found absent through Koios `tx_status` | 12 Dec 2026 |
+| 8 | Sundae treasury contracts have multisig permissions, pause and resume, milestone vesting; we found no per-period limit or payout delay; signature scheme not stated | [SundaeSwap-finance/treasury-contracts](https://github.com/SundaeSwap-finance/treasury-contracts), README and `offchain/src/metadata/spec.md` | 11 Dec 2026 |
+| 10, 11 | Prices, running costs and break-even | Our proposal and our assumptions, not quotes | 11 Dec 2026 |
 
 Not used, because sources disagree, is the size of the 2026 treasury Net Change Limit (350M ADA in one source, 500M ADA in another).
