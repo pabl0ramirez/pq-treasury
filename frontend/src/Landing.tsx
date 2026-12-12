@@ -239,6 +239,11 @@ export function Landing({ app }: { app: ReactNode }) {
         <div className="wrap">
           <p className="eyebrow">Who it is for</p>
           <h2>Built for everyone around the money.</h2>
+          <p className="sub">
+            Cardano's treasury now pays projects that hold the money for months. Here the limits on that
+            money are in the contract, so the daily cap, the wait before a large payout and the chance to
+            cancel it bind whoever asks, and anyone can check them on chain.
+          </p>
           <div className="cols">
             <div>
               <h3>Treasurers</h3>
