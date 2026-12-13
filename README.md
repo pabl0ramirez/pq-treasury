@@ -8,6 +8,9 @@ and an emergency switch stops direct payments.
 Built for the Cardano DevX hackathon (10 to 13 December 2026) by
 **Matrix CR Studio**.
 
+A 57 second video is on [X](https://x.com/matrixcrstudio/status/2131799501169901964),
+posted on 12 December, when the node had refused the first five attacks.
+
 | Team member | Role |
 |---|---|
 | Pablo Ramirez | contracts, off-chain, app |
