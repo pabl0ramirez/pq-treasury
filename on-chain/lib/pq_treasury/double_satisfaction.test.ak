@@ -84,7 +84,8 @@ fn st(pending: Option<Pending>) -> PqState {
 
 fn wout(w: ByteArray, own: ByteArray, s: PqState, lovelace: Int) -> Output {
   let d: Data = s
-  let wd: Data = wallet.WalletDatum { spenders: [Pair(own, d)], depositors: [] }
+  let v: Data = Void
+  let wd: Data = wallet.WalletDatum { spenders: [Pair(own, d)], depositors: [Pair(own, v)] }
   Output {
     address: address.from_script(w),
     value: assets.from_lovelace(lovelace) |> assets.add(w, "w", 1),

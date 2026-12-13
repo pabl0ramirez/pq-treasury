@@ -1,5 +1,5 @@
 import { BlockfrostProvider, BrowserWallet, KoiosProvider, TxBuilder } from "@meshsdk/core";
-import { recipient, TreasuryClient } from "pq-treasury-off-chain/pq";
+import { isKeyAddress, recipient, TreasuryClient } from "pq-treasury-off-chain/pq";
 
 // Which chain this app talks to. Testnets only: the contracts are not audited.
 export const NETWORK = (import.meta.env.VITE_NETWORK ?? "preprod") as "preprod" | "preview";
@@ -66,10 +66,13 @@ export function addressProblem(text: string): string | undefined {
   if (!a.startsWith("addr_test1")) return `That is not a ${NETWORK} address (addr_test1…).`;
   try {
     recipient(a);
-    return undefined;
   } catch {
     return "That address is mistyped (its checksum does not match).";
   }
+  // A payout output carries the treasury's tag as its datum, so a script
+  // address (another treasury's wallet, say) could never spend it.
+  if (!isKeyAddress(a)) return "Pay a key address, not a script address: a script could never spend this payment.";
+  return undefined;
 }
 
 /** How far a transaction's validity interval reaches back and ahead of now. */

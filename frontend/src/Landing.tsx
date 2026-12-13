@@ -2,13 +2,23 @@ import { useState, type ReactNode } from "react";
 
 import { txLink } from "./chain";
 
-// The attacks the devnet test sends (devnet/results/pq-treasury-e2e.json).
-const ATTACKS: { name: string; what: string; found?: boolean }[] = [
-  { name: "Share one payout output", what: "A payout whose output carries no tag, so it could also count for a second payout to the same recipient and the submitter would keep one. Each payout output must now name the wallet input it is paid from.", found: true },
+// The attacks sent to a preprod node (deployments/preprod-attacks.json). All but key reuse and backdating are also
+// refused by script evaluation in the devnet test, before anything is submitted.
+const ATTACKS: { name: string; what: string; found?: string }[] = [
+  { name: "Lock it with junk tokens", what: "A deposit that adds a token of the sender's own policy. About 80 such policies would put every later spend over the transaction budget and lock the treasury for good. The treasury script is now the wallet's one depositor and accepts ADA only.", found: "found in a second review and fixed, 12 December" },
+  { name: "Deposit too little", what: "A 5 ADA deposit. Each deposit must add at least 10 ADA, so interrupting the signers with deposits costs the sender, and the money stays in the treasury." },
+  { name: "Share one payout output", what: "A payout whose output carries no tag, so it could also count for a second payout to the same recipient and the submitter would keep one. Each payout output must now name the wallet input it is paid from.", found: "found and fixed, 11 December" },
   { name: "Drain through a close", what: "A one-signature payout approval offered beside the wallet's close." },
   { name: "Pay over the allowance", what: "150 ADA with one signature, above the 100 ADA daily limit." },
   { name: "Run a vault payout early", what: "A queued 800 ADA payout executed before its wait is over." },
   { name: "Pay during an emergency", what: "A 10 ADA payment after the switch is raised." },
+  { name: "Close to a script", what: "A close, signed by two signers, queued to a script address such as a treasury's wallet. The close output carries the treasury's tag as its datum, so a script could never spend it and everything would be locked. Recipients must now be key addresses.", found: "found in a second review and fixed, 12 December" },
+  { name: "Use up their keys", what: "A thief with two signers' secrets and the wallet key queues a close to itself with each signer's last keys, so their owners have no key left to cancel it. The last 24 keys of every signer now sign only a cancel.", found: "found in a second review and fixed, 12 December" },
+  { name: "Deposit to block a cancel", what: "A thief who queued a close keeps moving the wallet output with deposits, so the owners' cancel is always signed against an output already spent, and the close runs when the delay ends. No deposit lands while an item waits now, and a cancel's signatures name the queued item.", found: "found in a second review and fixed, 12 December" },
+  { name: "Pay to block a cancel", what: "The same thief, with deposits closed, moves the wallet output with tiny payments instead. No payment lands while an item waits now.", found: "found in a second review and fixed, 12 December" },
+  { name: "Raise the switch to block a cancel", what: "The same thief raises the emergency switch while its close waits, moving the wallet output once more. No emergency is raised while an item waits now.", found: "found in a second review and fixed, 12 December" },
+  { name: "Reuse a spent key", what: "A second copy of a signer's keys, as on a device restored from an old backup, signs again with a key that already signed a payment." },
+  { name: "Date a payment back", what: "A payment whose validity range opens two days back. Before the fix, a signer could date payments into idle days and collect each day's allowance at once. A payment's range may now span at most 10 minutes.", found: "found in a second review and fixed, 12 December" },
 ];
 
 // Transactions the browser test sent through this app, built from the commit
@@ -70,8 +80,8 @@ function Example() {
             </div>
             <table>
               <tbody>
-                <tr><td>1 signature</td><td>up to 100 ADA a day</td></tr>
-                <tr><td>2 signatures</td><td>up to 500 ADA a day</td></tr>
+                <tr><td>1 signature</td><td>up to 100 ADA per daily period</td></tr>
+                <tr><td>2 signatures</td><td>up to 500 ADA per daily period</td></tr>
                 <tr><td>2 signatures</td><td>anything larger, after a 10 minute wait</td></tr>
                 <tr><td>2 signatures</td><td>cancel a waiting payout</td></tr>
               </tbody>
@@ -170,16 +180,15 @@ export function Landing({ app }: { app: ReactNode }) {
           <h2>Every payout needs two kinds of key.</h2>
           <p className="sub">
             The treasury's wallet key, and one-time signatures from its signers. The policy decides how many signatures and
-            how much. Here is what each loss costs with the example's policy, and one setting to avoid.
+            how much. Here is what each loss costs with the example's policy.
           </p>
           <div className="loss">
             <div className="row-h"><span>They have</span><span>They can move</span></div>
             <div><span>The wallet key alone</span><b className="good">Nothing</b></div>
             <div><span>One signer's keys alone</span><b className="good">Nothing</b></div>
             <div><span>A quantum computer that breaks every Ed25519 key</span><b className="good">Nothing. The one-time signatures rest on the hash function, not on Ed25519</b></div>
-            <div><span>The wallet key and one signer</span><b className="warn">Up to 100 ADA a day, until the switch is raised</b></div>
-            <div><span>A vault threshold of 1, and one signer's keys</span><b className="bad">A close of the whole treasury that the others cannot cancel. Choose 2 or more</b></div>
-            <div><span>The wallet key and two signers</span><b className="bad">What the policy allows two signers. Choose the thresholds for the keys you could lose together</b></div>
+            <div><span>The wallet key and one signer</span><b className="warn">Up to 100 ADA per daily period, so up to 200 across the end of one, until the switch is raised</b></div>
+            <div><span>The wallet key and two signers</span><b className="bad">Up to the two-signature limit per period, and they can freeze the treasury. A close they queue is still cancelled by the owners, with keys kept for that</b></div>
           </div>
         </div>
       </section>
@@ -191,10 +200,12 @@ export function Landing({ app }: { app: ReactNode }) {
             <h2>Every step is a real transaction.</h2>
             <p className="sub">
               On 11 December 2026 our browser test drove this app, with the payout tag in place, using a test wallet. It
-              created a treasury, used every tier, raised the emergency switch and closed it. Click any step to open it in the explorer.
+              created a treasury, paid inside the allowance, queued and paid out a vault payment, raised the emergency switch and
+              closed it. The contract has changed since, on 12 December; the attack run above used the current one. Click any
+              step to open it in the explorer.
             </p>
             <p className="sub">
-              A demo treasury holding 300 tADA, made on 11 December, is listed in the{" "}
+              A demo treasury holding 300 tADA, made on 12 December on the current contract, is listed in the{" "}
               <a href={`${REPO}#live-on-preprod`} target="_blank" rel="noreferrer">README</a>.
             </p>
           </div>
@@ -215,20 +226,20 @@ export function Landing({ app }: { app: ReactNode }) {
       <section className="band light" id="attacks">
         <div className="wrap">
           <p className="eyebrow">Tried and refused</p>
-          <h2>Five attacks, sent as real transactions.</h2>
+          <h2>Fourteen attacks, sent to a preprod node.</h2>
           <p className="sub">
-            Our devnet test builds each one with valid keys and sends it. The contract refuses all five. We found the
-            first in our own review on 11 December 2026 and fixed it the same day.
+            Each one is built with valid keys, signed and submitted to a preprod node, which refused all fourteen. Eleven of
+            them are also refused in our devnet test, where script evaluation stops them before they are submitted.
           </p>
           <div className="attacks">
             {ATTACKS.map((a) => (
               <div className="attack" key={a.name}>
                 <div className="attack-head">
                   <span className="attack-name">{a.name}</span>
-                  {a.found && <span className="attack-found">found and fixed</span>}
+                  {a.found && <span className="attack-found">{a.found}</span>}
                 </div>
                 <p>{a.what}</p>
-                <code>script evaluation failed</code>
+                <code>PlutusFailure</code>
               </div>
             ))}
           </div>
@@ -241,7 +252,7 @@ export function Landing({ app }: { app: ReactNode }) {
           <h2>Built for everyone around the money.</h2>
           <p className="sub">
             Cardano's treasury now pays projects that hold the money for months. Here the limits on that
-            money are in the contract, so the daily cap, the wait before a large payout and the chance to
+            money are in the contract, so the cap per period, the wait before a large payout and the chance to
             cancel it bind whoever asks, and anyone can check them on chain.
           </p>
           <div className="cols">
@@ -274,7 +285,7 @@ export function Landing({ app }: { app: ReactNode }) {
           <ul className="facts">
             <li><b>1,024</b><span>one-time keys per signer, behind one Merkle root</span></li>
             <li><b>Never twice</b><span>the chain keeps each signer's next key and refuses any below it</span></li>
-            <li><b>3,619 bytes</b><span>a one-signature payment on our devnet, with reference scripts, against the ledger's 16,384</span></li>
+            <li><b>3,652 bytes</b><span>a one-signature payment on our devnet, with reference scripts, against the ledger's 16,384</span></li>
             <li><b>Two scripts</b><span>IOG's smart wallet holds the funds, our validator approves every payout and close</span></li>
           </ul>
         </div>
@@ -288,8 +299,14 @@ export function Landing({ app }: { app: ReactNode }) {
             <li>Testnet software. It has not been audited, and the app refuses mainnet.</li>
             <li>This demo keeps each signer's keys in the browser, and its backup file is not encrypted. A real deployment keeps each signer's keys on that signer's own device.</li>
             <li>Signers who together meet a threshold can do what that threshold allows. The protection is in choosing thresholds and limits well.</li>
-            <li>Each signer has 1,024 one-time keys. Rotating them is in the contract and the library, not yet in the app.</li>
+            <li>Each signer has 1,024 one-time keys. Signers cannot be rotated in place, and a raised emergency switch stays raised. A rewrite of the rules could never run under the wallet library, so it is refused. To rotate, close the treasury through the vault and create a new one.</li>
             <li>A signed transaction fits five signatures at most, so keep the vault threshold at four or fewer.</li>
+            <li>Every action except running a queued close is a wallet spend, so it also needs the wallet's Ed25519 key. If that key is lost, nothing can be paid or queued and the funds stay where they are.</li>
+            <li>A close leaves about 2 ADA locked, the deposit of the script's credential, which the contract insists is registered again so that no one can switch the treasury off.</li>
+            <li>Anyone can interrupt signing with a deposit while nothing is queued, because a deposit moves the wallet output every signature but a cancel's names. Each one costs them 10 ADA, which stays in the treasury.</li>
+            <li>Limits are per period, not a sliding window. A period starts with the payment that opens it, so up to twice a period's limit can leave within minutes, across the end of one period and the start of the next.</li>
+            <li>Payouts and a close go to key addresses only. A payment carries the treasury's tag as its datum, so a script address could never spend it. To move to a new treasury, close to a key address, then deposit.</li>
+            <li>Two devices restored from the same backup can each sign with the same key. The chain lets only one of those transactions land, but a key that signed two messages is weaker. Sign from one device at a time.</li>
           </ul>
           <p className="sub">
             The full protocol and its invariants are in the{" "}

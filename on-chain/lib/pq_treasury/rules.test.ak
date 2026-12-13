@@ -8,14 +8,14 @@ use aiken/crypto.{blake2b_256}
 use aiken/interval
 use cardano/address.{Address, Script}
 use cardano/assets
-use cardano/certificate.{RegisterCredential, UnregisterCredential}
+use cardano/certificate.{Certificate, RegisterCredential, UnregisterCredential}
 use cardano/transaction.{InlineDatum, Input, Output, OutputReference, Transaction}
 use contracts_library/smart_wallet/types as wallet
 use pq_treasury/merkle
 use pq_treasury/rules
 use pq_treasury/types.{
-  Action, AdminClose, AdminUpdate, Cancel, Create, Execute, Pay, Payout, Pending,
-  Policy, PqRedeemer, PqSignature, PqState, Queue, RaiseEmergency,
+  Action, AdminClose, AdminUpdate, Cancel, Create, Deposit, Execute, Pay, Payout,
+  Pending, Policy, PqRedeemer, PqSignature, PqState, Queue, RaiseEmergency,
 }
 
 // ## One-time keys, made the way the off-chain signer makes them
@@ -162,8 +162,17 @@ fn state() -> PqState {
 }
 
 fn wallet_datum(s: PqState) -> Data {
+  w_datum(s, [Pair(own, void())])
+}
+
+fn void() -> Data {
+  let v: Data = Void
+  v
+}
+
+fn w_datum(s: PqState, depositors: Pairs<ByteArray, Data>) -> Data {
   let d: Data = s
-  let w: Data = wallet.WalletDatum { spenders: [Pair(own, d)], depositors: [] }
+  let w: Data = wallet.WalletDatum { spenders: [Pair(own, d)], depositors }
   w
 }
 
@@ -573,7 +582,16 @@ test execute_carrying_signatures_refused() fail {
   execute_payout(queued(big_payout()), 800 * ada, ready, [sign_as(0, 0, Execute)])
 }
 
+/// A cancel's signatures name the queued item, not the wallet output.
+fn cancel_ref(s: PqState) -> OutputReference {
+  rules.signed_over(wref, Cancel, s.pending)
+}
+
 fn cancel_case(signers: List<Int>) -> Bool {
+  cancel_signed_over(signers, cancel_ref(queued(big_payout())))
+}
+
+fn cancel_signed_over(signers: List<Int>, ref: OutputReference) -> Bool {
   let s = queued(big_payout())
   let expected =
     PqState {
@@ -582,7 +600,7 @@ fn cancel_case(signers: List<Int>) -> Bool {
       next_index: list.indexed_map(s.next_index, fn(i, n) { if list.has(signers, i) { n + 1 } else { n } }),
     }
   let t = tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_010)
-  rules.authorize(seed_ref, own, PqRedeemer { action: Cancel, signatures: list.map(signers, fn(i) { sign_as(i, 0, Cancel) }) }, t)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Cancel, signatures: list.map(signers, fn(i) { sign_for(ref, i, 0, Cancel) }) }, t)
 }
 
 /// n = 3, m = 2: cancelling takes n - m + 1 = 2, so one rogue signer cannot
@@ -593,6 +611,21 @@ test cancel_with_two_signatures() {
 
 test cancel_by_one_signer_refused() fail {
   cancel_case([2])
+}
+
+/// Anyone can pay into this script's reward account (a retiring pool names it,
+/// say), and the ledger then takes only the whole balance. The script never
+/// reads the amount, so the rightful cancel lands withdrawing all of it; the
+/// client reads the balance before signing (second review, round nine).
+test cancel_withdrawing_a_reward_balance() {
+  let s = queued(big_payout())
+  let expected = PqState { ..s, pending: None, next_index: [0, 1, 1] }
+  let t =
+    Transaction {
+      ..tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_010),
+      withdrawals: [Pair(Script(own), 500 * ada)],
+    }
+  rules.authorize(seed_ref, own, PqRedeemer { action: Cancel, signatures: [sign_for(cancel_ref(s), 1, 0, Cancel), sign_for(cancel_ref(s), 2, 0, Cancel)] }, t)
 }
 
 // ## Emergency
@@ -646,44 +679,74 @@ test close_approval_used_for_an_update_refused() fail {
   close_case(recipient(), 1000 * ada, wallet.UpdatePermissions { out_ix: 0 })
 }
 
-fn update_case(new_state: PqState, committed: PqState, lovelace_after: Int) -> Bool {
-  let raw = wallet_datum(committed)
-  let s = queued(AdminUpdate { new_datum_hash: blake2b_256(aiken_serialise(raw)) })
-  let out = wallet_output(new_state, lovelace_after)
+// ## Rewrites are never queued
+//
+// The wallet library keeps a listed spender's `Data` byte for byte across an
+// update (checks.withdrawals_kept_unchanged), and a rewrite has to change this
+// script's state, so no rewrite could ever run. Queue refuses one, and Execute
+// refuses a queued one should it exist. Rotation is close and create again.
+
+test queue_a_rewrite_refused() fail {
+  let kind = AdminUpdate { new_datum_hash: blake2b_256("anything") }
+  let s = state()
+  let out = wallet_output(PqState { ..s, next_index: [1, 1, 0], pending: Some(Pending { kind, ready_at: start + 600_000 + 3_600_000 }) }, 1000 * ada)
+  let t = tx(wallet_output(s, 1000 * ada), [out], wallet.Spend, start, start + 600_000)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Queue { kind }, signatures: [sign_as(0, 0, Queue { kind }), sign_as(1, 0, Queue { kind })] }, t)
+}
+
+test execute_a_queued_rewrite_refused() fail {
+  let raw = wallet_datum(state())
+  let s = queued(AdminUpdate { new_datum_hash: blake2b_256(builtin.serialise_data(raw)) })
+  let out = Output { ..wallet_output(state(), 1000 * ada), datum: InlineDatum(raw) }
   let t = tx(wallet_output(s, 1000 * ada), [out], wallet.UpdatePermissions { out_ix: 0 }, ready, ready + 600_000)
   rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
 }
 
-fn aiken_serialise(d: Data) -> ByteArray {
-  builtin.serialise_data(d)
+// ## Deposits: this script is the wallet's only depositor
+//
+// Found in the second review of 12 December 2026: with no depositor the
+// library accepts any deposit, and tokens of an attacker's own policy make
+// every later spend run out of budget (about 80 policies on preprod's 17.5M
+// memory limit), which locks the treasury for good.
+
+fn deposit_case(out: Output, wallet_redeemer: wallet.SpendRedeemer, sigs: List<PqSignature>) -> Bool {
+  let t = tx(wallet_output(state(), 1000 * ada), [out], wallet_redeemer, start, start + 600_000)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Deposit, signatures: sigs }, t)
 }
 
-fn rotated() -> PqState {
-  // signer 2 lost: its tree is replaced, the others keep their positions.
-  PqState { ..state(), signers: [root(0), root(1), blake2b_256("new signer 2")], next_index: [3, 5, 0] }
+test deposit_of_ada() {
+  deposit_case(wallet_output(state(), 1010 * ada), wallet.Deposit { out_ix: 0 }, [])
 }
 
-test update_to_the_committed_datum() {
-  update_case(rotated(), rotated(), 1000 * ada)
+test deposit_below_the_minimum_refused() fail {
+  deposit_case(wallet_output(state(), 1010 * ada - 1), wallet.Deposit { out_ix: 0 }, [])
 }
 
-test update_to_another_datum_refused() fail {
-  update_case(PqState { ..rotated(), next_index: [3, 5, 1] }, rotated(), 1000 * ada)
+test deposit_adding_a_token_refused() fail {
+  let out = wallet_output(state(), 1010 * ada)
+  deposit_case(Output { ..out, value: assets.add(out.value, #"0123456789abcdef0123456789abcdef0123456789abcdef01234567", "junk", 1) }, wallet.Deposit { out_ix: 0 }, [])
 }
 
-test update_moving_funds_out_refused() fail {
-  update_case(rotated(), rotated(), 999 * ada)
+test deposit_changing_the_depositor_data_refused() fail {
+  let out = wallet_output(state(), 1010 * ada)
+  deposit_case(Output { ..out, datum: InlineDatum(w_datum(state(), [Pair(own, void()), Pair(wallet_hash, void())])) }, wallet.Deposit { out_ix: 0 }, [])
 }
 
-test update_that_reuses_a_kept_key_refused() fail {
-  // the queued state had signer 1 at key 5; a rewrite back to key 0 would
-  // sign with keys already used.
-  let s = PqState { ..queued(AdminUpdate { new_datum_hash: #"" }), next_index: [0, 5, 0] }
-  let back = PqState { ..rotated(), next_index: [0, 0, 0] }
-  let raw = wallet_datum(back)
-  let s2 = PqState { ..s, pending: Some(Pending { kind: AdminUpdate { new_datum_hash: blake2b_256(aiken_serialise(raw)) }, ready_at: ready }) }
-  let t = tx(wallet_output(s2, 1000 * ada), [wallet_output(back, 1000 * ada)], wallet.UpdatePermissions { out_ix: 0 }, ready, ready + 600_000)
-  rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
+test deposit_to_another_address_refused() fail {
+  let out = wallet_output(state(), 1010 * ada)
+  deposit_case(Output { ..out, address: other_address() }, wallet.Deposit { out_ix: 0 }, [])
+}
+
+test deposit_approval_used_for_a_spend_refused() fail {
+  deposit_case(wallet_output(state(), 1010 * ada), wallet.Spend, [])
+}
+
+test deposit_approval_used_for_a_close_refused() fail {
+  deposit_case(wallet_output(state(), 1010 * ada), wallet.Close, [])
+}
+
+test deposit_carrying_signatures_refused() fail {
+  deposit_case(wallet_output(state(), 1010 * ada), wallet.Deposit { out_ix: 0 }, [sign_as(0, 0, Deposit)])
 }
 
 // ## Registering the script's credential
@@ -717,6 +780,18 @@ test create_with_a_state_not_fresh_refused() fail {
 test create_beside_an_existing_wallet_refused() fail {
   let t = creation_tx(True, state())
   create_case(Transaction { ..t, inputs: [Input { output_reference: wref, output: wallet_output(state(), 10 * ada) }, ..t.inputs] }, [])
+}
+
+test create_without_this_script_as_depositor_refused() fail {
+  let t = creation_tx(True, state())
+  let o = Output { ..wallet_output(state(), 10 * ada), datum: InlineDatum(w_datum(state(), [])) }
+  create_case(Transaction { ..t, outputs: [o] }, [])
+}
+
+test create_with_a_second_depositor_refused() fail {
+  let t = creation_tx(True, state())
+  let o = Output { ..wallet_output(state(), 10 * ada), datum: InlineDatum(w_datum(state(), [Pair(own, void()), Pair(wallet_hash, void())])) }
+  create_case(Transaction { ..t, outputs: [o] }, [])
 }
 
 test create_carrying_signatures_refused() fail {
@@ -759,14 +834,6 @@ test unregister_during_creation_without_approval_refused() fail {
   rules.publish_ok(seed_ref, UnregisterCredential { credential: Script(own), refund: Never }, Transaction { ..creation_with_certs(True), withdrawals: [] })
 }
 
-test update_that_drops_this_script_refused() fail {
-  let leaving: Data = wallet.WalletDatum { spenders: [], depositors: [] }
-  let s = queued(AdminUpdate { new_datum_hash: blake2b_256(aiken_serialise(leaving)) })
-  let out = Output { ..wallet_output(state(), 1000 * ada), datum: InlineDatum(leaving) }
-  let t = tx(wallet_output(s, 1000 * ada), [out], wallet.UpdatePermissions { out_ix: 0 }, ready, ready + 600_000)
-  rules.authorize(seed_ref, own, PqRedeemer { action: Execute, signatures: [] }, t)
-}
-
 test register_when_the_wallet_is_created() {
   rules.publish_ok(seed_ref, RegisterCredential { credential: Script(own), deposit: Never }, creation_tx(True, state()))
 }
@@ -785,9 +852,21 @@ test register_with_m_equal_to_n_refused() fail {
 }
 
 fn unregister_tx(wallet_redeemer: wallet.SpendRedeemer, with_approval: Bool) -> Transaction {
+  close_certs_tx(
+    wallet_redeemer,
+    with_approval,
+    [
+      UnregisterCredential { credential: Script(own), refund: Never },
+      RegisterCredential { credential: Script(own), deposit: Never },
+    ],
+  )
+}
+
+fn close_certs_tx(wallet_redeemer: wallet.SpendRedeemer, with_approval: Bool, certificates: List<Certificate>) -> Transaction {
   let base = tx(wallet_output(state(), 10 * ada), [], wallet_redeemer, ready, ready + 1)
   Transaction {
     ..base,
+    certificates,
     withdrawals: if with_approval {
       [Pair(Script(own), 0)]
     } else {
@@ -806,4 +885,353 @@ test unregister_without_approval_refused() fail {
 
 test unregister_during_a_payout_refused() fail {
   rules.publish_ok(seed_ref, UnregisterCredential { credential: Script(own), refund: Never }, unregister_tx(wallet.Spend, True))
+}
+
+// ## Found by an independent red team on 12 December 2026
+//
+// F1. The ledger only checks that a lower bound is not in the future. Ten days
+// after the last payment, one signer dates a payment back to the first idle
+// day: the upper bound must still be in the real future, so the range spans
+// the idle days and is refused. Before the fix the same signer could repeat
+// this once per idle day and collect ten allowances in minutes.
+
+fn idle_pay_case(lo: Int, hi: Int) -> Bool {
+  let action = Pay { recipient: recipient(), amount: 100 * ada }
+  let s0 = state()
+  let s1 = PqState { ..after_pay(s0, [1], 100 * ada), period_start: lo }
+  let t =
+    tx(
+      wallet_output(s0, 1000 * ada),
+      [wallet_output(s1, 900 * ada), tagged(recipient(), 100 * ada)],
+      wallet.Spend,
+      lo,
+      hi,
+    )
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(1, 0, action)] }, t)
+}
+
+/// Control: dated at the real time, the idle treasury pays one allowance.
+test pay_after_idle_days_at_the_real_time() {
+  idle_pay_case(start + 10 * day, start + 10 * day + rules.max_window_ms)
+}
+
+test pay_dated_back_into_an_idle_period_refused() fail {
+  idle_pay_case(start + day, start + 10 * day + 1)
+}
+
+test pay_with_a_window_one_ms_too_wide_refused() fail {
+  idle_pay_case(start + 10 * day, start + 10 * day + rules.max_window_ms + 1)
+}
+
+test period_no_longer_than_the_window_is_invalid() {
+  !rules.state_valid(PqState { ..state(), policy: Policy { ..policy(), period_ms: rules.max_window_ms } })
+}
+
+// F2 is a stated limit, not fixed here: see SECURITY.md.
+
+// F5. One tree listed twice would count as two signers, so one one-time key
+// could sign twice. A state that lists a root twice is invalid, so neither a
+// new treasury nor a rewrite can create one.
+test duplicate_root_is_invalid() {
+  !rules.state_valid(PqState { ..state(), signers: [root(0), root(0), root(2)] })
+}
+
+test duplicate_root_cannot_be_created() fail {
+  rules.publish_ok(
+    seed_ref,
+    RegisterCredential { credential: Script(own), deposit: Never },
+    creation_tx(True, PqState { ..state(), signers: [root(0), root(0), root(2)] }),
+  )
+}
+
+// ## Found in the second review, round three (12 December 2026)
+//
+// A payout or close output carries the payout tag as its datum, so a script
+// address, such as another treasury's wallet, would get an output it can never
+// spend. Recipients must be key addresses. And a treasury of six or more
+// signers could hold a policy whose cancel or queue needs more signatures than
+// fit in one transaction.
+
+fn script_recipient() -> Address {
+  address.from_script(#"1234567890abcdef1234567890abcdef1234567890abcdef12345678")
+}
+
+test pay_to_a_script_address_refused() fail {
+  let action = Pay { recipient: script_recipient(), amount: 40 * ada }
+  let s = state()
+  let expected = PqState { ..s, next_index: [1, 0, 0], period_spent: 40 * ada }
+  let t =
+    tx(
+      wallet_output(s, 1000 * ada),
+      [wallet_output(expected, 960 * ada), tagged(script_recipient(), 40 * ada)],
+      wallet.Spend,
+      start + 10,
+      start + 600_000,
+    )
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(0, 0, action)] }, t)
+}
+
+test pay_to_a_key_address_control() {
+  let action = Pay { recipient: recipient(), amount: 40 * ada }
+  let s = state()
+  let expected = PqState { ..s, next_index: [1, 0, 0], period_spent: 40 * ada }
+  let t =
+    tx(
+      wallet_output(s, 1000 * ada),
+      [wallet_output(expected, 960 * ada), tagged(recipient(), 40 * ada)],
+      wallet.Spend,
+      start + 10,
+      start + 600_000,
+    )
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(0, 0, action)] }, t)
+}
+
+test queue_payout_to_a_script_address_refused() fail {
+  let kind = Payout { recipient: script_recipient(), amount: 800 * ada }
+  queue_case(kind, [0, 1], state(), PqState { ..queued(kind), next_index: [1, 1, 0] })
+}
+
+test queue_close_to_a_script_address_refused() fail {
+  let kind = AdminClose { recipient: script_recipient() }
+  queue_case(kind, [0, 1], state(), PqState { ..queued(kind), next_index: [1, 1, 0] })
+}
+
+test queue_close_to_a_key_address_control() {
+  let kind = AdminClose { recipient: recipient() }
+  queue_case(kind, [0, 1], state(), PqState { ..queued(kind), next_index: [1, 1, 0] })
+}
+
+fn n_signers(n: Int) -> PqState {
+  let roots = list.range(1, n) |> list.map(fn(i) { blake2b_256(builtin.integer_to_bytearray(True, 1, i)) })
+  PqState { ..state(), signers: roots, next_index: list.map(roots, fn(_) { 0 }) }
+}
+
+test five_signers_is_valid() {
+  rules.state_valid(n_signers(5))
+}
+
+test six_signers_is_invalid() {
+  !rules.state_valid(n_signers(6))
+}
+
+// ## Found in the second review, round four (12 December 2026)
+//
+// A thief holding a signer's secret could sign with that signer's last key and
+// move its next index to the end of the tree, so the owner could never sign
+// again, not even to cancel what the thief queued. The last `cancel_reserve`
+// keys of every tree now sign only Cancel.
+
+fn lone_proof() -> List<ByteArray> {
+  [blake2b_256("lone"), ..upper_siblings()]
+}
+
+/// A tree whose only real key sits at `leaf`.
+fn root_at(signer: Int, leaf: Int) -> ByteArray {
+  merkle.root_from(key_hash(key_seed(signer, leaf)), leaf, lone_proof())
+}
+
+fn sign_at(signer: Int, leaf: Int, action: Action) -> PqSignature {
+  sign_at_ref(wref, signer, leaf, action)
+}
+
+fn sign_at_ref(ref: OutputReference, signer: Int, leaf: Int, action: Action) -> PqSignature {
+  PqSignature {
+    signer,
+    leaf,
+    key_hash: key_hash(key_seed(signer, leaf)),
+    proof: lone_proof(),
+    signature: wots_sign(key_seed(signer, leaf), rules.message(own, ref, action, signer, leaf)),
+  }
+}
+
+fn queue_at(leaf: Int) -> Bool {
+  let kind = big_payout()
+  let action = Queue { kind }
+  let s = PqState { ..state(), signers: [root_at(0, leaf), root_at(1, leaf), root(2)] }
+  let expected =
+    PqState { ..s, next_index: [leaf + 1, leaf + 1, 0], pending: Some(Pending { kind, ready_at: start + 600_010 + policy().delay_ms }) }
+  let t = tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_010)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_at(0, leaf, action), sign_at(1, leaf, action)] }, t)
+}
+
+test queue_with_the_last_key_below_the_reserve() {
+  queue_at(999)
+}
+
+test queue_with_a_reserved_key_refused() fail {
+  queue_at(1000)
+}
+
+test queue_with_the_last_key_of_the_tree_refused() fail {
+  queue_at(1023)
+}
+
+test pay_with_a_reserved_key_refused() fail {
+  let action = Pay { recipient: recipient(), amount: 40 * ada }
+  let s = PqState { ..state(), signers: [root_at(0, 1000), root(1), root(2)] }
+  let expected = PqState { ..s, next_index: [1001, 0, 0], period_spent: 40 * ada }
+  let t =
+    tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 960 * ada), tagged(recipient(), 40 * ada)], wallet.Spend, start + 10, start + 600_000)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_at(0, 1000, action)] }, t)
+}
+
+/// After a thief queued with both stolen signers' last unreserved keys, the
+/// owner of one of them cancels with a reserved key, beside the honest signer.
+test cancel_with_a_reserved_key_after_a_thief_queued() {
+  let s =
+    PqState { ..queued(big_payout()), signers: [root(0), root_at(1, 1023), root(2)], next_index: [1000, 1000, 0] }
+  let expected = PqState { ..s, pending: None, next_index: [1000, 1024, 1] }
+  let t = tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_000)
+  let ref = rules.signed_over(wref, Cancel, s.pending)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Cancel, signatures: [sign_at_ref(ref, 1, 1023, Cancel), sign_for(ref, 2, 0, Cancel)] }, t)
+}
+
+// ## Found in the second review, round five (12 December 2026)
+//
+// A thief who queued a close could keep the cancel from landing by moving the
+// wallet output (a deposit, or a small payment with stolen signers) faster than
+// the signers could sign against it, until the delay ended. A cancel's
+// signatures now name the queued item, and no deposit lands while one waits.
+
+const wref_moved: OutputReference =
+  OutputReference {
+    transaction_id: #"9999999999999999999999999999999999999999999999999999999999999999",
+    output_index: 0,
+  }
+
+/// The wallet output has moved since the signers signed: a cancel over the
+/// queued item still lands.
+test cancel_after_the_wallet_output_moved() {
+  let s = queued(big_payout())
+  let expected = PqState { ..s, pending: None, next_index: [0, 1, 1] }
+  let input = wallet_output(s, 1000 * ada)
+  let t =
+    Transaction {
+      ..tx(input, [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_010),
+      inputs: [Input { output_reference: wref_moved, output: input }],
+      redeemers: [Pair(transaction.Spend(wref_moved), { let r: Data = wallet.Spend
+          r })],
+    }
+  rules.authorize(seed_ref, own, PqRedeemer { action: Cancel, signatures: [sign_for(cancel_ref(s), 1, 0, Cancel), sign_for(cancel_ref(s), 2, 0, Cancel)] }, t)
+}
+
+test cancel_signed_over_the_wallet_output_refused() fail {
+  cancel_signed_over([1, 2], wref)
+}
+
+test cancel_signed_over_another_item_refused() fail {
+  cancel_signed_over([1, 2], rules.signed_over(wref, Cancel, Some(Pending { kind: big_payout(), ready_at: 1 })))
+}
+
+test deposit_while_an_item_waits_refused() fail {
+  let s = queued(big_payout())
+  let t = tx(wallet_output(s, 1000 * ada), [wallet_output(s, 1010 * ada)], wallet.Deposit { out_ix: 0 }, start, start + 600_000)
+  rules.authorize(seed_ref, own, PqRedeemer { action: Deposit, signatures: [] }, t)
+}
+
+test a_vault_threshold_of_one_is_invalid() {
+  let s = state()
+  !rules.state_valid(PqState { ..s, policy: Policy { ..s.policy, t1: 1, t2: 1, m_vault: 1 } })
+}
+
+// ## Found in the second review, round six (12 December 2026)
+//
+// Round five stopped deposits while an item waits, but a thief holding
+// m_vault signer secrets and the member key could still move the wallet
+// output with one-lovelace payments, racing the cancel the same way. No
+// payment lands while an item waits.
+
+test pay_while_an_item_waits_refused() fail {
+  let s = queued(big_payout())
+  let action = Pay { recipient: recipient(), amount: 40 * ada }
+  let expected = PqState { ..s, next_index: [1, 0, 0], period_spent: 40 * ada }
+  let t =
+    tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 960 * ada), tagged(recipient(), 40 * ada)], wallet.Spend, start + 10, start + 600_000)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(0, 0, action)] }, t)
+}
+
+/// Control: the same payment with nothing queued lands.
+test pay_with_nothing_queued_control() {
+  let s = state()
+  let action = Pay { recipient: recipient(), amount: 40 * ada }
+  let expected = PqState { ..s, next_index: [1, 0, 0], period_spent: 40 * ada }
+  let t =
+    tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 960 * ada), tagged(recipient(), 40 * ada)], wallet.Spend, start + 10, start + 600_000)
+  rules.authorize(seed_ref, own, PqRedeemer { action, signatures: [sign_as(0, 0, action)] }, t)
+}
+
+// ## Found in the second review, round seven (12 December 2026)
+//
+// Anyone could build a wallet naming this script with a close already queued,
+// run it, and leave this script's credential unregistered, so every spend,
+// the signers' cancel included, failed until someone paid to register it
+// again. A thief who had queued a close could then run it past the cancel.
+// Outside creation the credential is always registered again in the same
+// transaction. And no emergency may be raised while an item waits, so only
+// its cancel, or running it, moves the wallet output then.
+
+test unregister_beside_a_close_without_registering_again_refused() fail {
+  rules.publish_ok(seed_ref, UnregisterCredential { credential: Script(own), refund: Never }, close_certs_tx(wallet.Close, True, [UnregisterCredential { credential: Script(own), refund: Never }]))
+}
+
+test register_again_beside_a_close() {
+  rules.publish_ok(seed_ref, RegisterCredential { credential: Script(own), deposit: Never }, unregister_tx(wallet.Close, True))
+}
+
+test register_before_the_unregister_refused() fail {
+  rules.publish_ok(
+    seed_ref,
+    UnregisterCredential { credential: Script(own), refund: Never },
+    close_certs_tx(wallet.Close, True, [RegisterCredential { credential: Script(own), deposit: Never }, UnregisterCredential { credential: Script(own), refund: Never }]),
+  )
+}
+
+test register_beside_a_wallet_without_unregistering_refused() fail {
+  rules.publish_ok(seed_ref, RegisterCredential { credential: Script(own), deposit: Never }, close_certs_tx(wallet.Close, True, [RegisterCredential { credential: Script(own), deposit: Never }]))
+}
+
+test emergency_while_an_item_waits_refused() fail {
+  let s = queued(big_payout())
+  let expected = PqState { ..s, emergency: True, next_index: [1, 0, 1] }
+  let t = tx(wallet_output(s, 1000 * ada), [wallet_output(expected, 1000 * ada)], wallet.Spend, start + 10, start + 600_010)
+  rules.authorize(seed_ref, own, PqRedeemer { action: RaiseEmergency, signatures: [sign_as(0, 0, RaiseEmergency), sign_as(2, 0, RaiseEmergency)] }, t)
+}
+
+// ## Found in the second review, round eight (12 December 2026)
+//
+// Round seven's check asked only that some registration follow the first
+// unregistration, so [unregister, register, unregister] left the credential
+// unregistered. Now the first certificate touching it must unregister and the
+// last must register.
+
+fn unreg() -> Certificate {
+  UnregisterCredential { credential: Script(own), refund: Never }
+}
+
+fn reg() -> Certificate {
+  RegisterCredential { credential: Script(own), deposit: Never }
+}
+
+test unregister_register_unregister_refused() fail {
+  rules.publish_ok(seed_ref, unreg(), close_certs_tx(wallet.Close, True, [unreg(), reg(), unreg()]))
+}
+
+test register_inside_unregister_register_unregister_refused() fail {
+  rules.publish_ok(seed_ref, reg(), close_certs_tx(wallet.Close, True, [unreg(), reg(), unreg()]))
+}
+
+test a_longer_chain_that_ends_registered() {
+  rules.re_registered([unreg(), reg(), unreg(), reg()], own)
+}
+
+test a_longer_chain_that_ends_unregistered_refused() {
+  !rules.re_registered([unreg(), reg(), unreg(), reg(), unreg()], own)
+}
+
+test other_scripts_certificates_do_not_count() {
+  let other = RegisterCredential { credential: Script(#"00000000000000000000000000000000000000000000000000000000"), deposit: Never }
+  and {
+    rules.re_registered([unreg(), other, reg()], own),
+    !rules.re_registered([unreg(), other], own),
+  }
 }

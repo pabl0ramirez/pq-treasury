@@ -86,7 +86,13 @@ const lovelace = (us: UTxO[]) =>
     expect(snap.lovelace).toBe(2000n * ADA);
     expect(recipientAddress(recipient(payeeAddress).data, 0)).toBe(payeeAddress);
 
+    // A payment the client can refuse is refused before any key is used (second review, round eleven).
+    await expect(client.act(rec, { action: "pay", recipient: recipient(payeeAddress), amount: 60n * ADA }, [2], chains)).rejects.toThrow(/recipient's address/);
+    await expect(client.act(rec, { action: "pay", recipient: recipient(payeeAddress), amount: 60n * ADA }, [0, 2], new Map([[0, chains.get(0)!]]), payeeAddress)).rejects.toThrow(/no keychain for signer 2/);
+    expect(chains.get(0)!.nextKey(0)).toBe(0);
+    expect(chains.get(2)!.nextKey(0)).toBe(0);
     await client.act(rec, { action: "pay", recipient: recipient(payeeAddress), amount: 60n * ADA }, [2], chains, payeeAddress);
+    expect(chains.get(2)!.nextKey(0)).toBe(1);
     await client.act(rec, { action: "queue", kind: { kind: "payout", recipient: recipient(payeeAddress), amount: 700n * ADA } }, [0, 1], chains);
     snap = (await client.snapshot(rec))!;
     const readyAt = snap.state.pending!.readyAt;

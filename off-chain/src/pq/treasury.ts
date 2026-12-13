@@ -8,6 +8,7 @@
 // transaction. It has no Node-only dependencies.
 import {
   applyParamsToScript,
+  deserializeAddress,
   type Asset,
   certificate,
   type Data,
@@ -19,6 +20,7 @@ import {
   type PlutusScript,
   referenceInput,
   resolveScriptHash,
+  serializeRewardAddress,
   spend,
   type UTxO,
   validity,
@@ -32,7 +34,7 @@ import {
   walletBurnRedeemer,
   walletCloseRedeemer,
   walletDatumToData,
-  walletDepositParts,
+  walletDepositRedeemer,
   walletMintParts,
   walletSpendRedeemer,
 } from "@contracts-library/meshjs";
@@ -42,6 +44,7 @@ import {
   type Action,
   dataHash,
   type PendingKind,
+  pendingKindToData,
   type PqSignature,
   type PqState,
   recipient as recipientData,
@@ -110,6 +113,74 @@ export function treasuryScripts(d: TreasuryDeployment): TreasuryScripts {
 // These mirror on-chain/lib/pq_treasury/rules.ak. The script recomputes every
 // one of them; a mismatch here makes the transaction fail, never pass.
 
+/**
+ * Mirrors `max_window_ms` in rules.ak: the widest validity range a payment may
+ * carry, so a payment cannot be dated back into an idle period to collect its
+ * allowance. A treasury's period must also be longer than this.
+ */
+export const MAX_WINDOW_MS = 600_000;
+
+/** The most signers a treasury may have (rules.max_signers): six signatures
+ *  with their proofs do not fit in one transaction. */
+export const MAX_SIGNERS = 5;
+
+/**
+ * The last keys of every signer's tree sign only `cancel` (the script's
+ * `cancel_reserve`). A thief who holds a signer's secret can use up that
+ * signer's ordinary keys, but the owner can still cancel what the thief queued.
+ */
+export const CANCEL_RESERVE = 24;
+
+/**
+ * The output reference a signature names, as the script's `signed_over`: the
+ * wallet output for every action but `cancel`, which names the queued item
+ * (its hash, with index 0), so moving the wallet output cannot make a
+ * cancel's signatures stale (second review, round five).
+ */
+export function signedRef(walletRef: WalletRef, action: Action, state: PqState): WalletRef {
+  if (action.action !== "cancel" || !state.pending) return walletRef;
+  return { txHash: dataHash(mConStr0([pendingKindToData(state.pending.kind), state.pending.readyAt])), outputIndex: 0 };
+}
+
+/** Why the script's `state_valid` would refuse this state, or undefined. */
+export function stateProblem(st: PqState): string | undefined {
+  const n = st.signers.length;
+  const p = st.policy;
+  if (n < 2 || n > MAX_SIGNERS) return `a treasury has 2 to ${MAX_SIGNERS} signers`;
+  if (!st.signers.every((r) => /^[0-9a-f]{64}$/.test(r))) return "a signer root is not 32 bytes of hex";
+  if (new Set(st.signers).size !== n) return "two signers have the same root";
+  if (st.nextIndex.length !== n || !st.nextIndex.every((i) => Number.isInteger(i) && i >= 0 && i <= TREE_SIZE))
+    return "one next key index per signer, within the tree";
+  if (!(1 <= p.t1 && p.t1 <= p.t2 && p.t2 <= p.mVault)) return "the thresholds must rise: 1 <= t1 <= t2 <= m_vault";
+  if (!(p.mVault < n)) return "the vault must need fewer signatures than there are signers";
+  if (p.mVault < 2) return "the vault needs at least two signatures";
+  if (!(0n <= p.cap1 && p.cap1 <= p.cap2)) return "the caps must rise: 0 <= cap1 <= cap2";
+  if (!(p.periodMs > BigInt(MAX_WINDOW_MS))) return `a period must be longer than ${MAX_WINDOW_MS / 60_000} minutes`;
+  if (!(p.delayMs > 0n)) return "the vault delay must be positive";
+  if (st.periodSpent < 0n) return "period_spent is negative";
+  return undefined;
+}
+
+/** The first key index this action may not use. */
+export function leafLimit(action: Action): number {
+  return action.action === "cancel" ? TREE_SIZE : TREE_SIZE - CANCEL_RESERVE;
+}
+
+/** Whether `address` pays to a key (rules.key_address). A payout or close
+ *  output carries the payout tag as its datum, so a script address, such as
+ *  another treasury's wallet, would get an output it can never spend. */
+export function isKeyAddress(address: string): boolean {
+  const a = deserializeAddress(address);
+  return a.pubKeyHash !== "" && a.scriptHash === "";
+}
+
+function needKeyRecipient(address: string | undefined): void {
+  // A recipient decoded from the chain carries no address text; the script
+  // checked it when it was queued.
+  if (address && !isKeyAddress(address))
+    throw new Error("the recipient must be a key address: a script address could never spend the tagged output");
+}
+
 export interface Bounds {
   /** POSIX ms of the lower validity bound, at a slot start. */
   lower: number;
@@ -132,11 +203,19 @@ export function cancelThreshold(state: PqState): number {
 export function nextState(state: PqState, action: Action, signers: PqSignature[], bounds: Bounds): PqState {
   const p = state.policy;
   const k = signers.length;
+  const limit = leafLimit(action);
+  for (const g of signers)
+    if (g.leaf >= limit)
+      throw new Error(`signer ${g.signer}'s key ${g.leaf} is kept for cancelling; rotate this signer`);
   switch (action.action) {
     case "pay": {
       if (state.emergency) throw new Error("an emergency is raised: payouts are off");
+      if (state.pending) throw new Error("no payment while an item is queued: cancel it first, or let it run");
       if (k < p.t1) throw new Error(`a payout needs ${p.t1} signature(s), got ${k}`);
       if (action.amount <= 0n) throw new Error("the amount must be positive");
+      needKeyRecipient(action.recipient.address);
+      if (bounds.upper - bounds.lower > MAX_WINDOW_MS)
+        throw new Error(`a payment's validity range may span at most ${MAX_WINDOW_MS / 1000} s`);
       const roll = BigInt(bounds.lower) >= state.periodStart + p.periodMs;
       const start = roll ? BigInt(bounds.lower) : state.periodStart;
       const spent = roll ? action.amount : state.periodSpent + action.amount;
@@ -147,6 +226,9 @@ export function nextState(state: PqState, action: Action, signers: PqSignature[]
     case "queue": {
       if (k < p.mVault) throw new Error(`queueing needs ${p.mVault} signatures, got ${k}`);
       if (state.pending) throw new Error("another item is already queued");
+      if (action.kind.kind === "adminUpdate")
+        throw new Error("a rewrite is never queued: the wallet would refuse it; close the treasury and create a new one");
+      needKeyRecipient(action.kind.recipient.address);
       return {
         ...state,
         nextIndex: bumped(state, signers),
@@ -166,11 +248,16 @@ export function nextState(state: PqState, action: Action, signers: PqSignature[]
     }
     case "raiseEmergency": {
       if (state.emergency) throw new Error("the emergency is already raised");
+      if (state.pending) throw new Error("no emergency while an item is queued: cancel it first, or let it run");
       if (k < p.mVault) throw new Error(`raising an emergency needs ${p.mVault} signatures, got ${k}`);
       return { ...state, nextIndex: bumped(state, signers), emergency: true };
     }
     case "create":
       throw new Error("create has no next state");
+    case "deposit":
+      if (k !== 0) throw new Error("a deposit carries no signature");
+      if (state.pending) throw new Error("no deposit while an item is queued: the signers may need to cancel it");
+      return state;
   }
 }
 
@@ -192,7 +279,10 @@ export function collectSignatures(
 ): PqSignature[] {
   const ids = [...signers].sort((a, b) => a - b);
   for (let i = 1; i < ids.length; i++) if (ids[i] === ids[i - 1]) throw new Error(`signer ${ids[i]} is listed twice`);
-  return ids.map((id) => {
+  // Every signer is checked, and its key chosen, before any of them signs: a
+  // refusal for a later signer must not cost an earlier one a key (eleventh
+  // review).
+  const plan = ids.map((id) => {
     const chain = keychains.get(id);
     if (!chain) throw new Error(`no keychain for signer ${id}`);
     if (!Number.isInteger(id) || id < 0 || id >= state.signers.length) throw new Error(`no signer ${id} in this treasury`);
@@ -200,9 +290,16 @@ export function collectSignatures(
     const from = state.nextIndex[id];
     if (!Number.isInteger(from) || from < 0) throw new Error(`the treasury state has no valid next key for signer ${id}`);
     const leaf = chain.nextKey(from);
-    if (leaf >= TREE_SIZE) throw new Error(`signer ${id} has used all ${TREE_SIZE} keys; rotate it`);
-    return chain.sign(instance, walletRef, action, id, leaf);
+    if (leaf >= leafLimit(action))
+      throw new Error(
+        action.action === "cancel"
+          ? `signer ${id} has used all ${TREE_SIZE} keys; rotate it`
+          : `signer ${id} has used every key open to this action (the last ${CANCEL_RESERVE} only cancel); rotate it`,
+      );
+    return { id, chain, leaf };
   });
+  const ref = signedRef(walletRef, action, state);
+  return plan.map(({ id, chain, leaf }) => chain.sign(instance, ref, action, id, leaf));
 }
 
 // ---------------------------------------------------------------- reading
@@ -226,9 +323,28 @@ function withLovelace(amount: Asset[], lovelace: bigint): Asset[] {
   return [{ unit: "lovelace", quantity: lovelace.toString() }, ...rest];
 }
 
-function datumWith(pqHash: string, state: PqState): Data {
-  return walletDatumToData({ spenders: [{ scriptHash: pqHash, data: stateToData(state) }], depositors: [] });
+/**
+ * The wallet datum: pq_treasury is the one spender, carrying the state, and
+ * the one depositor (rules.only_depositor), so every deposit runs its
+ * `Deposit` check: ADA only, at least MIN_DEPOSIT_LOVELACE.
+ */
+export function walletDatum(pqHash: string, state: PqState) {
+  return {
+    spenders: [{ scriptHash: pqHash, data: stateToData(state) }],
+    depositors: [{ scriptHash: pqHash, data: mConStr0([]) }],
+  };
 }
+
+function datumWith(pqHash: string, state: PqState): Data {
+  return walletDatumToData(walletDatum(pqHash, state));
+}
+
+/**
+ * The smallest deposit pq_treasury approves (rules.min_deposit_lovelace). A
+ * deposit moves the wallet output, which every signature names, so this is
+ * what each interruption costs whoever sends it; it goes into the treasury.
+ */
+export const MIN_DEPOSIT_LOVELACE = 10_000_000n;
 
 /** Where a script runs from: inline, or a reference UTxO that holds it. */
 export type ScriptSource = PlutusScript | { reference: UTxO; scriptHash: string; version: "V3" };
@@ -250,8 +366,10 @@ export function prepareParts(s: TreasuryScripts): PartEntry[] {
  * the wallet script (about 5.8 KB) and one signature with its proof exceed
  * the 16,384-byte transaction limit (a one-signature payment measured 17,112
  * bytes on the devnet), so every signed action spends against these
- * references. Creation and deposits carry no signature and fit inline. Whoever
- * controls `address` can spend them; actions then fall back to inline scripts
+ * references. Creation fits inline; a deposit runs both scripts, so it takes
+ * the references too (`depositParts(..., refs)`). Whoever
+ * controls `address` can spend them (the client puts them at pq_treasury's own
+ * address, where nothing can, so they stay); actions fall back to inline scripts
  * until they are published again.
  */
 export function referenceScriptParts(s: TreasuryScripts, address: string): PartEntry[] {
@@ -291,8 +409,10 @@ export function createParts(
    *  for the real datum (the library's fixed 1.5 ADA is below it once the
    *  datum carries the signer roots and the policy). */
   lovelace?: bigint,
+  /** The script's reward balance, withdrawn whole (see `rewardsWithdrawal`). */
+  rewards = 0n,
 ): PartEntry[] {
-  const datum = { spenders: [{ scriptHash: s.pqHash, data: stateToData(initial) }], depositors: [] };
+  const datum = walletDatum(s.pqHash, initial);
   const parts = walletMintParts({
     script: s.wallet,
     walletTokenName: d.walletTokenName,
@@ -313,17 +433,35 @@ export function createParts(
     value: lovelace === undefined ? { [s.walletUnit]: 1n } : { lovelace, [s.walletUnit]: 1n },
     datum: { type: "inline", data: walletDatumToData(datum) },
   });
-  return [parts[0], [deregisterWithdrawalScript(s.pq)], parts[1], parts[2], parts[3], walletOut];
+  // The library's approval withdraws 0; it is rebuilt to withdraw the balance.
+  const approval = rewardsWithdrawal(s.pq, redeemerToData({ action: "create" }, []), rewards);
+  return [approval, [deregisterWithdrawalScript(s.pq)], parts[1], parts[2], parts[3], walletOut];
 }
 
-export function depositParts(s: TreasuryScripts, walletUtxo: UTxO, lovelace: bigint): PartEntry[] {
+/**
+ * Add `lovelace` to the wallet. pq_treasury runs as the wallet's depositor
+ * (`Deposit`, no signature) and refuses anything but ADA, and less than
+ * MIN_DEPOSIT_LOVELACE.
+ */
+export function depositParts(s: TreasuryScripts, walletUtxo: UTxO, lovelace: bigint, refs?: ScriptRefs, rewards = 0n): PartEntry[] {
+  if (lovelace < MIN_DEPOSIT_LOVELACE)
+    throw new Error(`a deposit must be at least ${MIN_DEPOSIT_LOVELACE / 1_000_000n} ADA`);
   const state = stateOf(walletUtxo, s.pqHash);
-  return walletDepositParts({
-    script: s.wallet,
-    walletUtxo,
-    datum: { spenders: [{ scriptHash: s.pqHash, data: stateToData(state) }], depositors: [] },
-    deposit: [{ unit: "lovelace", quantity: lovelace.toString() }],
-  });
+  if (state.pending) throw new Error("no deposit while an item is queued: the signers may need to cancel it");
+  return [
+    rewardsWithdrawal(refs?.pqScript ?? s.pq, redeemerToData({ action: "deposit" }, []), rewards),
+    spend.plutus({
+      utxo: walletUtxo,
+      script: refs?.walletScript ?? s.wallet,
+      redeemer: { data: (tx) => walletDepositRedeemer(tx.output("wallet")) },
+    }),
+    output({
+      label: "wallet",
+      address: walletUtxo.output.address,
+      value: withLovelace(walletUtxo.output.amount, lovelaceOf(walletUtxo.output.amount) + lovelace),
+      datum: { type: "inline", data: datumWith(s.pqHash, state) },
+    }),
+  ];
 }
 
 export interface ActionInput {
@@ -340,6 +478,31 @@ export interface ActionInput {
   payout?: { address: string; lovelace: bigint };
   pqScript?: ScriptSource;
   walletScript?: ScriptSource;
+  /** The script's reward balance, withdrawn whole (see `rewardsWithdrawal`). */
+  rewards?: bigint;
+}
+
+/**
+ * The script's reward address: the account its withdraw-0 approvals draw on.
+ */
+export function rewardAddressOf(s: TreasuryScripts, networkId: 0 | 1): string {
+  return serializeRewardAddress(s.pqHash, true, networkId);
+}
+
+/**
+ * The approval that runs pq_treasury: a withdrawal from its reward account.
+ * The ledger takes only the whole balance, so a withdrawal of 0 is refused
+ * (before any script runs) once anything lands in the account, and anyone can
+ * put something there: a stake pool may name it as its reward account, and
+ * the pool's deposit is paid into it when the pool retires. Every action
+ * therefore withdraws the balance the provider reports; the script does not
+ * read the amount, and the coin goes to whoever builds the transaction
+ * (ninth review). Without this a thief could make every cancel fail until
+ * its queued item is ready.
+ */
+export function rewardsWithdrawal(script: ScriptSource | PlutusScript, redeemer: Data, rewards: bigint): PartEntry {
+  if (rewards < 0n) throw new Error("a reward balance cannot be negative");
+  return withdrawal.plutus({ script, redeemer: { data: redeemer }, amount: rewards });
 }
 
 /**
@@ -373,11 +536,7 @@ export function actionParts(p: ActionInput): PartEntry[] {
   const after = p.payout ? withLovelace(before, lovelaceOf(before) - p.payout.lovelace) : before;
   return [
     p.members.map((keyHash) => guard.pubKey({ keyHash })),
-    withdrawal.plutus({
-      script: p.pqScript ?? p.s.pq,
-      redeemer: { data: redeemerToData(p.action, p.signatures) },
-      amount: 0n,
-    }),
+    rewardsWithdrawal(p.pqScript ?? p.s.pq, redeemerToData(p.action, p.signatures), p.rewards ?? 0n),
     validity({ from: p.bounds.lower, until: p.bounds.upper }),
     spend.plutus({
       utxo: p.walletUtxo,
@@ -409,16 +568,22 @@ export interface ScriptRefs {
 
 /**
  * The wallet's Close with pq_treasury approving as admin under `redeemer`:
- * the approval, the unregistration of pq_treasury, the wallet spend and the
- * burn. Mirrors the library's walletCloseParts but takes reference scripts,
+ * the approval, the unregistration of pq_treasury and its registration again
+ * (the script refuses to leave its credential unregistered, second review,
+ * round seven; the new deposit, about 2 ADA, stays locked), the wallet spend
+ * and the burn. Mirrors the library's walletCloseParts but takes reference scripts,
  * since the approval may carry signatures. The caller adds the outputs.
  */
-export function closeParts(s: TreasuryScripts, d: TreasuryDeployment, walletUtxo: UTxO, redeemer: Data, refs?: ScriptRefs): PartEntry[] {
+export function closeParts(s: TreasuryScripts, d: TreasuryDeployment, walletUtxo: UTxO, redeemer: Data, refs?: ScriptRefs, rewards = 0n): PartEntry[] {
   const pq = refs?.pqScript ?? s.pq;
   const wallet = refs?.walletScript ?? s.wallet;
   return [
-    withdrawal.plutus({ script: pq, redeemer: { data: redeemer }, amount: 0n }),
+    rewardsWithdrawal(pq, redeemer, rewards),
     certificate.stakeDeregistration({
+      stake: { type: "SCRIPT", value: s.pqHash },
+      witness: { plutus: pq, redeemer: { data: mConStr0([]) } },
+    }),
+    certificate.stakeRegistration({
       stake: { type: "SCRIPT", value: s.pqHash },
       witness: { plutus: pq, redeemer: { data: mConStr0([]) } },
     }),
@@ -435,6 +600,7 @@ export function executeCloseParts(
   recipient: string,
   bounds: Bounds,
   refs?: ScriptRefs,
+  rewards = 0n,
 ): PartEntry[] {
   const pending = stateOf(walletUtxo, s.pqHash).pending;
   if (pending?.kind.kind !== "adminClose") throw new Error("no close is queued");
@@ -444,7 +610,7 @@ export function executeCloseParts(
   const kept = walletUtxo.output.amount.filter((a) => a.unit !== s.walletUnit);
   return [
     validity({ from: bounds.lower, until: bounds.upper }),
-    closeParts(s, d, walletUtxo, redeemerToData({ action: "execute" }, []), refs),
+    closeParts(s, d, walletUtxo, redeemerToData({ action: "execute" }, []), refs, rewards),
     output({ address: recipient, value: kept, datum: { type: "inline", data: payoutTag(walletUtxo) } }),
   ];
 }

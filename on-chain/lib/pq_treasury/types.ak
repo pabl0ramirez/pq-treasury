@@ -34,8 +34,12 @@ pub type PendingKind {
   /// Close the wallet: its token is burned and everything else it holds
   /// goes to `recipient`, in one output.
   AdminClose { recipient: Address }
-  /// Rewrite the wallet datum to the one whose hash is `new_datum_hash`
-  /// (rotate signers, change limits, add or remove spender scripts).
+  /// Rewrite the wallet datum to the one whose hash is `new_datum_hash`.
+  /// Kept so the encoding of the other kinds does not move, but `Queue`
+  /// refuses it: the wallet library requires a spender that stays listed to
+  /// keep its `Data` unchanged, and a rewrite must change this script's
+  /// state, so the wallet could never accept one. Signers are rotated and
+  /// limits changed by closing the treasury and creating a new one.
   AdminUpdate { new_datum_hash: Hash<Blake2b_256, Data> }
 }
 
@@ -57,7 +61,7 @@ pub type PqState {
   period_spent: Int,
   /// At most one queued vault item.
   pending: Option<Pending>,
-  /// Once raised, `Pay` is refused; only the vault path and admin remain.
+  /// Once raised, `Pay` is refused for good; only the vault path remains.
   emergency: Bool,
 }
 
@@ -87,12 +91,17 @@ pub type Action {
   Execute
   /// Drop the queued item.
   Cancel
-  /// Turn off `Pay` until an `AdminUpdate` turns it back on.
+  /// Turn off `Pay` for good. Queued payouts and a queued close still run.
   RaiseEmergency
   /// Approve, as the wallet's admin, the one transaction that creates the
   /// wallet. Needs no signature: it is possible only while the wallet's seed
   /// is being spent, which happens once.
   Create
+  /// Approve, as the wallet's only depositor, a deposit that adds at least
+  /// `min_deposit_lovelace` and nothing but lovelace. Needs no signature.
+  /// Without it anyone could deposit tokens of their own until every later
+  /// spend runs out of budget, which would lock the treasury.
+  Deposit
 }
 
 pub type PqRedeemer {
@@ -105,7 +114,8 @@ pub type SignedPayload {
   tag: ByteArray,
   /// Hash of this script, so a signature for one treasury never fits another.
   instance: ByteArray,
-  /// The wallet output being spent, so a signature fits exactly one state.
+  /// The wallet output being spent, so a signature fits exactly one state;
+  /// for `Cancel`, the queued item instead (see `rules.signed_over`).
   wallet_ref_tx: ByteArray,
   wallet_ref_ix: Int,
   action: Action,

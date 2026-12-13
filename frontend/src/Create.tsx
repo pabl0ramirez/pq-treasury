@@ -1,4 +1,5 @@
 import type { Policy, SetupProgress, TreasuryRecord } from "pq-treasury-off-chain/pq";
+import { MAX_WINDOW_MS } from "pq-treasury-off-chain/pq";
 import { useState } from "react";
 
 import type { Session } from "./App";
@@ -21,8 +22,9 @@ function check(n: number, t1: number, t2: number, m: number, cap1: bigint, cap2:
   if (!(1 <= t1 && t1 <= t2)) return "The operational tier needs at least as many signatures as the allowance tier.";
   if (!(t2 <= m)) return "The vault needs at least as many signatures as the operational tier.";
   if (!(m < n)) return "The vault must need fewer signatures than there are signers, so a quorum can cancel.";
+  if (m < 2) return "The vault needs at least two signatures, so one stolen key cannot queue a close.";
   if (cap1 > cap2) return "The operational cap must be at least the allowance cap.";
-  if (!(periodH > 0)) return "The period must be positive.";
+  if (!(periodH * 3_600_000 > MAX_WINDOW_MS)) return "The period must be longer than 10 minutes, the widest validity range a payment may carry.";
   if (!(delayMin > 0)) return "The vault delay must be positive.";
   return undefined;
 }
@@ -180,7 +182,6 @@ export function CreateTreasury({ session, onCreated, onCancel }: { session: Sess
         </div>
         <p className="muted small">
           {n - m + 1} of {n} signers can cancel anything queued in the vault, and {m} can raise the emergency switch.
-          {m === 1 && " With 1, one signer's keys can queue a close of the whole treasury that the other signers cannot cancel. Choose 2 or more to rule that out."}
           {amounts && !problem && ` Setup costs a few ADA in fees and deposits on top of the ${ada(amounts.deposit)} deposit.`}
         </p>
       </fieldset>

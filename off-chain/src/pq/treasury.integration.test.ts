@@ -5,8 +5,12 @@ import { config as loadDotenv } from "dotenv";
 import {
   type BuiltTx,
   MeshWallet,
+  mint,
   output,
+  spend,
+  withdrawal,
   type PartEntry,
+  resolveNativeScriptHash,
   resolvePaymentKeyHash,
   resolveScriptHash,
   stringToHex,
@@ -22,6 +26,8 @@ import {
   settingsScriptAddress,
   slotStart,
   walletConfigToData,
+  walletDatumToData,
+  walletDepositRedeemer,
 } from "@contracts-library/meshjs";
 import { describe, expect, it } from "vitest";
 
@@ -34,6 +40,7 @@ import {
   actionParts,
   type Bounds,
   closeParts,
+  CANCEL_RESERVE,
   collectSignatures,
   createParts,
   depositParts,
@@ -46,6 +53,7 @@ import {
   stateOf,
   type TreasuryDeployment,
   treasuryScripts,
+  walletDatum,
   walletRefOf,
 } from "./treasury.js";
 import { bundledBlueprint } from "../blueprint.generated.js";
@@ -110,9 +118,10 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
         steps: ex?.steps !== undefined ? String(ex.steps) : undefined,
       });
     };
-    async function land(step: string, parts: PartEntry[], payer: MeshWallet): Promise<BuiltTx> {
+    async function land(step: string, parts: PartEntry[], payer: MeshWallet, alsoSignedBy?: MeshWallet): Promise<BuiltTx> {
       const built = await builder.build(parts, { payer });
-      await built.sign();
+      if (alsoSignedBy) await built.sign({ signers: [payer, alsoSignedBy], partial: false });
+      else await built.sign();
       await built.submit();
       await waitForTx(provider, built.txHash, undefined, 180_000);
       record(step, built);
@@ -136,7 +145,10 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
     // -- the wallet's Ed25519 floor: one member, threshold 1, in a Settings instance
     const dUtxos = await provider.fetchAddressUTxOs(deployer.address);
     const sSeed = dUtxos.find((u) => lovelace(u) > 100n * ADA)!;
-    const dPkh = resolvePaymentKeyHash(deployer.address);
+    // sealed: its propose and apply key is made here, signs the launch, and is dropped
+    const seal = new MeshWallet({ networkId: 0, key: { type: "mnemonic", words: MeshWallet.brew(false) as string[] } });
+    await seal.init();
+    const dPkh = resolvePaymentKeyHash(await seal.getChangeAddress());
     const memberPkh = resolvePaymentKeyHash(member.address);
     const sScript = settingsScript({
       seedUtxo: sSeed.input,
@@ -156,6 +168,7 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
         networkId: 0,
       }),
       deployer.wallet,
+      seal,
     );
     const settingsUtxo = (await provider.fetchAddressUTxOs(settingsScriptAddress(sScript, 0))).find((u) =>
       u.output.amount.some((a) => a.unit === settingsPolicy + SETTINGS_TOKEN_NAME),
@@ -172,7 +185,8 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
       networkId: 0,
     };
     const s = treasuryScripts(d);
-    const chains = new Map<number, Keychain>([0, 1, 2].map((i) => [i, new Keychain(randomBytes(32), new MemoryUsedKeys())]));
+    const secrets = [0, 1, 2].map(() => randomBytes(32));
+    const chains = new Map<number, Keychain>([0, 1, 2].map((i) => [i, new Keychain(new Uint8Array(secrets[i]), new MemoryUsedKeys())]));
     const initial: PqState = {
       signers: [0, 1, 2].map((i) => chains.get(i)!.root),
       nextIndex: [0, 0, 0],
@@ -190,7 +204,41 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
     await land("create: approve, re-register, mint", createParts(d, s, seedUtxo, initial), member.wallet);
     const walletUtxo = async (): Promise<UTxO | undefined> =>
       (await provider.fetchAddressUTxOs(s.walletAddress)).find((u) => u.output.amount.some((a) => a.unit === s.walletUnit));
-    await land("deposit 3000 ADA", depositParts(s, (await walletUtxo())!, 3000n * ADA), member.wallet);
+    await land("deposit 3000 ADA", depositParts(s, (await walletUtxo())!, 3000n * ADA, refs), member.wallet);
+
+    // a0. deposits that would hurt the treasury. pq_treasury is the wallet's
+    //     one depositor and approves only ADA, at least 10 at a time. The
+    //     first is the junk-token lock (found in the second review, 12
+    //     December): tokens of the sender's own policy, minted in the same
+    //     transaction; about 80 such policies would put every later spend
+    //     over the per-transaction budget.
+    {
+      const w = (await walletUtxo())!;
+      const junk = { type: "sig" as const, keyHash: memberPkh };
+      const unit = resolveNativeScriptHash(junk) + stringToHex("junk");
+      const walletOut = (amount: { unit: string; quantity: string }[]) =>
+        output({ label: "wallet", address: w.output.address, value: amount, datum: { type: "inline", data: walletDatumToData(walletDatum(s.pqHash, stateOf(w, s.pqHash))) } });
+      const plus = (extra: bigint) =>
+        w.output.amount.map((a) => (a.unit === "lovelace" ? { unit: a.unit, quantity: (BigInt(a.quantity) + extra).toString() } : a));
+      await refused(
+        "deposit 10 ADA and a token of the sender's own (junk-token lock)",
+        () => {
+          const parts = depositParts(s, w, 10n * ADA, refs);
+          parts[2] = walletOut([...plus(10n * ADA), { unit, quantity: "1" }]);
+          return [...parts, mint.native({ script: junk, assets: { [stringToHex("junk")]: 1n } })];
+        },
+        member.wallet,
+      );
+      await refused(
+        "deposit 5 ADA (below the 10 ADA minimum)",
+        () => {
+          const parts = depositParts(s, w, 10n * ADA, refs);
+          parts[2] = walletOut(plus(5n * ADA));
+          return parts;
+        },
+        member.wallet,
+      );
+    }
 
     const bounds = async (): Promise<Bounds> => {
       const now = await chainTime(provider);
@@ -283,6 +331,28 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
       readyAt = p.newState.pending!.readyAt;
       await land("queue 800 ADA (2 of 3)", actionParts({ s, walletUtxo: p.w, settingsUtxo, members: [memberPkh], action, signatures: p.sigs, newState: p.newState, bounds: p.b, ...refs }), member.wallet);
     }
+    // a payment while an item waits (second review, round six)
+    {
+      const action: Action = { action: "pay", recipient: payeeTo, amount: 10n * ADA };
+      const p = await prepared(action, [2], (st, sigs) => ({ ...st, nextIndex: bump(st, sigs), periodSpent: st.periodSpent + 10n * ADA }));
+      await refused("pay while a queued payout waits", () => payParts(p, action, 10n * ADA), member.wallet);
+    }
+    // a deposit while an item waits (second review, round five)
+    {
+      // The client refuses this before building, so the parts are written out here
+      // for the chain to judge.
+      const w = (await walletUtxo())!;
+      const more = w.output.amount.map((a) => (a.unit === "lovelace" ? { unit: a.unit, quantity: (BigInt(a.quantity) + 10n * ADA).toString() } : a));
+      await refused(
+        "deposit while a queued payout waits",
+        () => [
+          withdrawal.plutus({ script: refs!.pqScript, redeemer: { data: redeemerToData({ action: "deposit" }, []) }, amount: 0n }),
+          spend.plutus({ utxo: w, script: refs!.walletScript, redeemer: { data: (tx) => walletDepositRedeemer(tx.output("wallet")) } }),
+          output({ label: "wallet", address: w.output.address, value: more, datum: { type: "inline", data: walletDatumToData(walletDatum(s.pqHash, stateOf(w, s.pqHash))) } }),
+        ],
+        member.wallet,
+      );
+    }
     {
       const action: Action = { action: "execute" };
       const p = await prepared(action, [], (st) => ({ ...st, pending: null }));
@@ -307,6 +377,29 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
       await refused("pay 10 ADA during the emergency", () => payParts(p, action, 10n * ADA), member.wallet);
     }
 
+    // i2. a close queued to a script address (here the treasury's own wallet):
+    //     the tagged close output could never be spent there (second review,
+    //     round three)
+    {
+      const action: Action = { action: "queue", kind: { kind: "adminClose", recipient: recipient(s.walletAddress) } };
+      const p = await prepared(action, [0, 2], (st, sigs, b) => ({ ...st, nextIndex: bump(st, sigs), pending: { kind: action.kind, readyAt: BigInt(b.upper) + st.policy.delayMs } }));
+      await refused("queue a close to a script address", () => actionParts({ s, walletUtxo: p.w, settingsUtxo, members: [memberPkh], action, signatures: p.sigs, newState: p.newState, bounds: p.b, ...refs }), member.wallet);
+    }
+
+    // i3. a thief with two signers' secrets queues with their first reserved
+    //     keys, which would leave the owners no key to cancel with (second
+    //     review, round four)
+    {
+      const action: Action = { action: "queue", kind: { kind: "adminClose", recipient: recipient(member.address) } };
+      const w = (await walletUtxo())!;
+      const st = stateOf(w, s.pqHash);
+      const leaf = 1024 - CANCEL_RESERVE;
+      const sigs = [0, 2].map((i) => new Keychain(new Uint8Array(secrets[i]), new MemoryUsedKeys()).sign(s.pqHash, walletRefOf(w), action, i, leaf));
+      const b = await bounds();
+      const newState = { ...st, nextIndex: bump(st, sigs), pending: { kind: action.kind, readyAt: BigInt(b.upper) + st.policy.delayMs } };
+      await refused("queue with reserved keys (use up the signers' keys)", () => actionParts({ s, walletUtxo: w, settingsUtxo, members: [memberPkh], action, signatures: sigs, newState, bounds: b, ...refs }), member.wallet);
+    }
+
     // j-k. close through the queue: everything goes to the named recipient
     {
       const action: Action = { action: "queue", kind: { kind: "adminClose", recipient: payeeTo } };
@@ -327,11 +420,17 @@ type Row = { step: string; result: "landed" | "refused"; bytes?: number; fee?: s
     mkdirSync("../devnet/results", { recursive: true });
     writeFileSync("../devnet/results/pq-treasury-e2e.json", JSON.stringify({ at: new Date().toISOString(), rows }, null, 2));
     expect(rows.filter((r) => r.result === "refused").map((r) => r.step)).toEqual([
+      "deposit 10 ADA and a token of the sender's own (junk-token lock)",
+      "deposit 5 ADA (below the 10 ADA minimum)",
       "pay 40 ADA, output not tagged (shared-output attack)",
       "drain: 1-signature Pay approval beside Close",
       "pay 150 ADA, 1 signature (over allowance)",
+      "pay while a queued payout waits",
+      "deposit while a queued payout waits",
       "execute before the delay",
       "pay 10 ADA during the emergency",
+      "queue a close to a script address",
+      "queue with reserved keys (use up the signers' keys)",
     ]);
   }, 1_800_000);
 });

@@ -1,0 +1,96 @@
+{
+  "network": "preprod",
+  "createdAt": "2026-12-11T22:37:22.459Z",
+  "name": "PQ Treasury demo",
+  "treasury": {
+    "walletAddress": "addr_test1wzj36w2tysgnvpa8dtjnstwszkkkzs9jesfmy93myh77hgge99zzp",
+    "walletScriptHash": "a51d394b24113607a76ae5382dd015ad6140b2cc13b2163b25fdeba1",
+    "walletNftPolicyId": "a51d394b24113607a76ae5382dd015ad6140b2cc13b2163b25fdeba1",
+    "walletNftUnit": "a51d394b24113607a76ae5382dd015ad6140b2cc13b2163b25fdeba150512054726561737572792064656d6f",
+    "pqTreasuryScriptHash": "acf510edc92a9576296c50c83e7229967ee4b7eeb93198e214395eb3",
+    "pqTreasuryScriptAddress": "addr_test1wzk02y8dey4f2a3fd3gvs0nj9xt8ae9ha6unrx8zzsu4avcesg8d8",
+    "pqTreasuryScriptSizeBytes": 7870,
+    "walletScriptSizeBytes": 5936
+  },
+  "settings": {
+    "policyId": "2cb741b985d2000c2891dcdfe142d66e8eb556b9cdb43b16b269a09d",
+    "tokenName": "73657474696e6773",
+    "seed": {
+      "outputIndex": 2,
+      "txHash": "16613d22510c694dbe9a5dec307537bfe26327cd54e9700827c710e28ecc302a"
+    }
+  },
+  "references": {
+    "pq": {
+      "txHash": "69e9fcc19f1e1169ab8bea6b659d426e85fc46cd0b454f73ca3b218cb8b9cf63",
+      "outputIndex": 0
+    },
+    "wallet": {
+      "txHash": "69e9fcc19f1e1169ab8bea6b659d426e85fc46cd0b454f73ca3b218cb8b9cf63",
+      "outputIndex": 1
+    }
+  },
+  "policy": {
+    "t1": "1",
+    "cap1": "100000000",
+    "t2": "2",
+    "cap2": "500000000",
+    "periodMs": "86400000",
+    "mVault": "2",
+    "delayMs": "600000"
+  },
+  "signers": [
+    {
+      "name": "Treasurer",
+      "root": "cc60344888604c768690cd61dc96971fdc6f4fae89439bbde378b2cb15351fac"
+    },
+    {
+      "name": "Controller",
+      "root": "e76a1d4bd3212cdae88702b73a48199665d54c51241b71053fd9c340e5573127"
+    },
+    {
+      "name": "Board member",
+      "root": "acc6d78b47be801b2a8a3692a345c6a8c763583ab66137969dd4ac9b6872a082"
+    }
+  ],
+  "member": "8efdfaec168e4d8371b2fd78d2512574c60a7b533fba23432fc4e9fc",
+  "record": {
+    "version": 1,
+    "network": "preprod",
+    "treasury": {
+      "seed": {
+        "txHash": "eb62c626a1f1fed8d09092fb65173c5403b3b34a5cada4130f32c200cdd7e9ab",
+        "outputIndex": 1
+      },
+      "settingsPolicy": "2cb741b985d2000c2891dcdfe142d66e8eb556b9cdb43b16b269a09d",
+      "settingsTokenName": "73657474696e6773",
+      "walletTokenName": "50512054726561737572792064656d6f",
+      "networkId": 0
+    },
+    "settings": {
+      "seed": {
+        "outputIndex": 2,
+        "txHash": "16613d22510c694dbe9a5dec307537bfe26327cd54e9700827c710e28ecc302a"
+      },
+      "authKeyHash": "8efdfaec168e4d8371b2fd78d2512574c60a7b533fba23432fc4e9fc",
+      "applyDelay": 0
+    },
+    "references": {
+      "pq": {
+        "txHash": "69e9fcc19f1e1169ab8bea6b659d426e85fc46cd0b454f73ca3b218cb8b9cf63",
+        "outputIndex": 0
+      },
+      "wallet": {
+        "txHash": "69e9fcc19f1e1169ab8bea6b659d426e85fc46cd0b454f73ca3b218cb8b9cf63",
+        "outputIndex": 1
+      }
+    },
+    "signerNames": [
+      "Treasurer",
+      "Controller",
+      "Board member"
+    ],
+    "member": "8efdfaec168e4d8371b2fd78d2512574c60a7b533fba23432fc4e9fc",
+    "createdTx": "c924166f83804bc4da5b134e9f78ef5056a702b382f0cd4d14c300eb0d144022"
+  }
+}

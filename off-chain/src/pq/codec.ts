@@ -50,7 +50,8 @@ export type Action =
   | { action: "execute" }
   | { action: "cancel" }
   | { action: "raiseEmergency" }
-  | { action: "create" };
+  | { action: "create" }
+  | { action: "deposit" };
 
 export interface PqSignature {
   signer: number;
@@ -115,6 +116,8 @@ export function actionToData(a: Action): Data {
       return { alternative: 4, fields: [] };
     case "create":
       return { alternative: 5, fields: [] };
+    case "deposit":
+      return { alternative: 6, fields: [] };
   }
 }
 

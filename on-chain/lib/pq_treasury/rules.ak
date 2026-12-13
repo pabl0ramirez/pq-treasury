@@ -14,7 +14,7 @@ use aiken/collection/list
 use aiken/collection/pairs
 use aiken/crypto.{ScriptHash, blake2b_256}
 use aiken/interval.{Finite}
-use cardano/address.{Address, Script}
+use cardano/address.{Address, Script, VerificationKey}
 use cardano/assets.{Assets}
 use cardano/certificate.{Certificate, RegisterCredential, UnregisterCredential}
 use cardano/transaction.{
@@ -23,8 +23,8 @@ use cardano/transaction.{
 use contracts_library/smart_wallet/types as wallet
 use pq_treasury/merkle
 use pq_treasury/types.{
-  Action, AdminClose, AdminUpdate, Cancel, Execute, Pay, Payout, Pending,
-  Create, PqRedeemer, PqSignature, PqState, Queue, RaiseEmergency,
+  Action, AdminClose, AdminUpdate, Cancel, Create, Deposit, Execute, Pay,
+  Payout, Pending, PqRedeemer, PqSignature, PqState, Queue, RaiseEmergency,
   SignedPayload,
   payload_tag, tree_size,
 }
@@ -125,6 +125,43 @@ pub fn message(
   blake2b_256(cbor.serialise(payload))
 }
 
+/// The output reference a signature names. Every action names the wallet
+/// output it spends, except `Cancel`, which names the queued item instead (its
+/// hash, as a reference with index 0). A deposit or a payment that moves the
+/// wallet output then cannot make a cancel's signatures stale, so whoever
+/// queued an item cannot keep its cancel from landing by moving the output
+/// until the delay ends (second review, round five). A cancel signature still
+/// signs once: its key must be at or above the signer's `next_index`.
+pub fn signed_over(
+  wallet_ref: OutputReference,
+  action: Action,
+  pending: Option<Pending>,
+) -> OutputReference {
+  when (action, pending) is {
+    (Cancel, Some(p)) ->
+      OutputReference {
+        transaction_id: blake2b_256(cbor.serialise(p)),
+        output_index: 0,
+      }
+    _ -> wallet_ref
+  }
+}
+
+/// The last keys of every tree sign only `Cancel`. Anyone holding a signer's
+/// secret could otherwise sign with that signer's last key, moving its
+/// `next_index` to the end of the tree, so the signer's owner could never sign
+/// again, not even to cancel what the thief queued. Every other action must use
+/// a key below the reserve, so a thief who burns the reserve with a cancel can
+/// no longer queue anything.
+pub const cancel_reserve: Int = 24
+
+pub fn leaf_allowed(action: Action, leaf: Int) -> Bool {
+  when action is {
+    Cancel -> True
+    _ -> leaf < tree_size - cancel_reserve
+  }
+}
+
 /// Every signature is by a distinct signer (ids strictly increasing), with a
 /// key at or above that signer's `next_index`, proven in its tree, over this
 /// action.
@@ -144,6 +181,7 @@ pub fn signatures_valid(
       and {
         s.signer > previous,
         s.leaf >= unused_from,
+        leaf_allowed(action, s.leaf),
         merkle.member(root, s.key_hash, s.leaf, s.proof),
         wots.verify(
           s.key_hash,
@@ -178,7 +216,14 @@ pub fn state_valid(state: PqState) -> Bool {
   let p = state.policy
   and {
     n >= 2,
+    // At most five signers, so every action fits in a transaction: a
+    // signature with its proof is about 2.6 KB, six of them are over the
+    // 16,384-byte limit, and a cancel needs n - m_vault + 1 of them.
+    n <= max_signers,
     list.all(state.signers, fn(root) { builtin.length_of_bytearray(root) == 32 }),
+    // Each tree once: a tree listed twice would count as two signers and let
+    // one one-time key sign twice.
+    list.length(list.unique(state.signers)) == n,
     list.length(state.next_index) == n,
     list.all(state.next_index, fn(i) { i >= 0 && i <= tree_size }),
     1 <= p.t1,
@@ -186,11 +231,29 @@ pub fn state_valid(state: PqState) -> Bool {
     p.t2 <= p.m_vault,
     // m < n: one lost signer never locks the vault.
     p.m_vault < n,
+    // At least two to queue, so one stolen signer cannot queue a close that
+    // only all n signers could cancel (second review, round five).
+    p.m_vault >= 2,
     0 <= p.cap1,
     p.cap1 <= p.cap2,
-    p.period_ms > 0,
+    // A period longer than the widest validity range, so a payment can never
+    // be dated back into a period that has not really begun.
+    p.period_ms > max_window_ms,
     p.delay_ms > 0,
     state.period_spent >= 0,
+  }
+}
+
+/// The most signers a treasury may have (see `state_valid`).
+pub const max_signers: Int = 5
+
+/// A recipient must be a key address. A payout or close output carries the
+/// payout tag as its datum, so a script address (another treasury's wallet,
+/// say) would receive an output it can never spend.
+pub fn key_address(a: Address) -> Bool {
+  when a.payment_credential is {
+    VerificationKey(_) -> True
+    _ -> False
   }
 }
 
@@ -223,6 +286,12 @@ fn upper(self: Transaction) -> Int {
   expect Finite(t) = self.validity_range.upper_bound.bound_type
   t
 }
+
+/// The widest validity range a payment may carry. The ledger only checks that
+/// the lower bound is not in the future, so without this a submitter could
+/// date a payment back to any later period boundary and collect the allowance
+/// of every idle period at once.
+pub const max_window_ms: Int = 600_000
 
 /// The datum a payout or close output carries: the reference of the wallet
 /// input it is paid from. The ledger never lets two inputs share a reference,
@@ -287,25 +356,6 @@ fn closed_to(
   )
 }
 
-/// A rewrite never moves a kept signer back to a key it may already have
-/// used, wherever that signer's root sits in the new list.
-fn no_rollback(old: PqState, new: PqState) -> Bool {
-  let old_pairs = list.zip(old.signers, old.next_index)
-  list.all(
-    list.zip(new.signers, new.next_index),
-    fn(entry) {
-      let (root, new_i) = entry
-      list.all(
-        old_pairs,
-        fn(o) {
-          let (old_root, old_i) = o
-          old_root != root || new_i >= old_i
-        },
-      )
-    },
-  )
-}
-
 // ## The withdraw-0 approval
 
 pub fn authorize(
@@ -332,8 +382,26 @@ pub fn creating(seed: OutputReference, own_hash: ScriptHash, self: Transaction) 
     list.any(self.inputs, fn(i) { i.output_reference == seed }),
     !list.any(self.inputs, fn(i) { lists_us(i.output, own_hash) }),
     initial_state_valid(own_state(o, own_hash)),
+    only_depositor(o, own_hash),
   }
 }
+
+/// This script is the wallet's one depositor, so every deposit runs `Deposit`.
+/// With no depositor the library accepts any deposit, tokens included.
+pub fn only_depositor(output: Output, own_hash: ScriptHash) -> Bool {
+  expect InlineDatum(raw) = output.datum
+  expect datum: wallet.WalletDatum = raw
+  when datum.depositors is {
+    [Pair(h, _)] -> h == own_hash
+    _ -> False
+  }
+}
+
+/// The smallest deposit this script approves. A deposit moves the wallet
+/// output, and a signature fits one wallet output, so a stream of deposits
+/// could keep signed actions from landing; at this size each one costs its
+/// sender 10 ADA, paid into the treasury.
+pub const min_deposit_lovelace: Int = 10_000_000
 
 fn authorize_existing(
   own_hash: ScriptHash,
@@ -351,7 +419,7 @@ fn authorize_existing(
       state,
       sigs,
       own_hash,
-      w.output_reference,
+      signed_over(w.output_reference, redeemer.action, state.pending),
       redeemer.action,
       -1,
     )
@@ -359,6 +427,10 @@ fn authorize_existing(
 
   when redeemer.action is {
     Pay { recipient, amount } -> {
+      // No payment while an item waits: payments would move the wallet output
+      // and race the cancel of whoever did not queue it (second review, round
+      // six). Cancel it first, or let it run.
+      expect None = state.pending
       let now = lower(self)
       let (start, spent) =
         if now >= state.period_start + policy.period_ms {
@@ -376,8 +448,10 @@ fn authorize_existing(
       and {
         is_spend(wallet_spend),
         !state.emergency,
+        key_address(recipient),
         k >= policy.t1,
         signed,
+        upper(self) - now <= max_window_ms,
         spent <= cap,
         paid_out(w.output.value, c.value, self.outputs, recipient, amount, w.output_reference),
         own_state(c, own_hash) == PqState {
@@ -393,8 +467,11 @@ fn authorize_existing(
       let c = continuation(self.outputs, w.output.address, own_hash)
       let kind_ok =
         when kind is {
-          Payout { amount, .. } -> amount > 0
-          _ -> True
+          Payout { recipient, amount } -> amount > 0 && key_address(recipient)
+          AdminClose { recipient } -> key_address(recipient)
+          // The wallet never accepts a rewrite that changes this script's
+          // state (see `AdminUpdate`), so it is never queued.
+          AdminUpdate { .. } -> False
         }
       and {
         is_spend(wallet_spend),
@@ -429,32 +506,8 @@ fn authorize_existing(
             wallet.Close -> closed_to(w.output, self.outputs, recipient, w.output_reference)
             _ -> False
           }
-        AdminUpdate { new_datum_hash } ->
-          when wallet_spend is {
-            wallet.UpdatePermissions { out_ix } -> {
-              expect Some(o) = list.at(self.outputs, out_ix)
-              expect InlineDatum(raw) = o.datum
-              expect datum: wallet.WalletDatum = raw
-              // This script stays the wallet's admin whatever the datum says,
-              // and it finds its wallet through the datum, so a rewrite must
-              // keep it listed. To leave, close the wallet instead.
-              expect Some(data) = pairs.get_first(datum.spenders, own_hash)
-              expect new_state: PqState = data
-              let kept_state_ok =
-                and {
-                  state_valid(new_state),
-                  new_state.pending == None,
-                  no_rollback(state, new_state),
-                }
-              and {
-                blake2b_256(cbor.serialise(raw)) == new_datum_hash,
-                o.address == w.output.address,
-                o.value == w.output.value,
-                kept_state_ok,
-              }
-            }
-            _ -> False
-          }
+        // Never queued (see `Queue`); a queued rewrite could not run anyway.
+        AdminUpdate { .. } -> False
       }
     }
 
@@ -476,10 +529,38 @@ fn authorize_existing(
 
     Create -> False
 
+    Deposit -> {
+      expect [] = sigs
+      // No deposit while an item waits: the signers cancelling it should not
+      // have to race outside transactions (second review, round five).
+      expect None = state.pending
+      when wallet_spend is {
+        wallet.Deposit { out_ix } -> {
+          expect Some(c) = list.at(self.outputs, out_ix)
+          expect InlineDatum(raw_in) = w.output.datum
+          expect InlineDatum(raw_out) = c.datum
+          expect before: wallet.WalletDatum = raw_in
+          expect after: wallet.WalletDatum = raw_out
+          and {
+            c.address == w.output.address,
+            assets.without_lovelace(c.value) == assets.without_lovelace(
+              w.output.value,
+            ),
+            assets.lovelace_of(c.value) - assets.lovelace_of(w.output.value) >= min_deposit_lovelace,
+            after.depositors == before.depositors,
+          }
+        }
+        _ -> False
+      }
+    }
+
     RaiseEmergency -> {
       let c = continuation(self.outputs, w.output.address, own_hash)
       and {
         is_spend(wallet_spend),
+        // Not while an item waits: only its cancel, or running it, moves the
+        // wallet output then (second review, round seven).
+        state.pending == None,
         !state.emergency,
         k >= policy.m_vault,
         signed,
@@ -499,9 +580,42 @@ fn authorize_existing(
 // The ledger checks withdrawals before certificates, so a credential cannot be
 // registered and withdrawn from in one transaction. A treasury is therefore
 // made in two steps. "Prepare" registers the credential while nothing names
-// it. "Create" withdraws 0 (this script approves the wallet's creation as its
+// it. "Create" withdraws the reward balance (this script approves the wallet's creation as its
 // admin), then unregisters and registers the credential again, which is how
 // the wallet sees its spender published in the creating transaction.
+
+/// Among the certificates that touch this script's credential, the first is
+/// an unregistration and the last a registration, so the credential ends the
+/// transaction registered. Checking only that some registration follows the
+/// first unregistration let `[unregister, register, unregister]` through
+/// (second review, round eight).
+pub fn re_registered(certificates: List<Certificate>, own_hash: ScriptHash) -> Bool {
+  let ours =
+    list.filter_map(
+      certificates,
+      fn(c) {
+        when c is {
+          UnregisterCredential { credential: Script(h), .. } ->
+            if h == own_hash {
+              Some(False)
+            } else {
+              None
+            }
+          RegisterCredential { credential: Script(h), .. } ->
+            if h == own_hash {
+              Some(True)
+            } else {
+              None
+            }
+          _ -> None
+        }
+      },
+    )
+  when ours is {
+    [False, ..] -> list.last(ours) == Some(True)
+    _ -> False
+  }
+}
 
 pub fn publish_ok(
   seed: OutputReference,
@@ -517,10 +631,13 @@ pub fn publish_ok(
         creating(seed, own_hash, self)
       } else {
         // Prepare: nothing names this script yet, so registering it changes
-        // nothing but who paid the deposit.
-        !list.any(self.outputs, names_us) && !list.any(
-          self.inputs,
-          fn(i) { names_us(i.output) },
+        // nothing but who paid the deposit. Or the second half of an
+        // unregister-and-register in one transaction (see below).
+        re_registered(self.certificates, own_hash) || (
+          !list.any(self.outputs, names_us) && !list.any(
+            self.inputs,
+            fn(i) { names_us(i.output) },
+          )
         )
       }
     }
@@ -531,17 +648,11 @@ pub fn publish_ok(
       if seed_spent {
         // Create: unregistered only to be registered again in this
         // transaction, beside this script's own approval of the creation.
-        let registered_again =
-          list.any(
-            self.certificates,
-            fn(c) {
-              when c is {
-                RegisterCredential { credential: Script(h), .. } -> h == own_hash
-                _ -> False
-              }
-            },
-          )
-        approved && registered_again && creating(seed, own_hash, self)
+        approved && re_registered(self.certificates, own_hash) && creating(
+          seed,
+          own_hash,
+          self,
+        )
       } else {
         let w = wallet_input(self.inputs, own_hash)
         let admin_path =
@@ -550,7 +661,13 @@ pub fn publish_ok(
             wallet.UpdatePermissions { .. } -> True
             _ -> False
           }
-        admin_path && approved
+        // Registered again in the same transaction, always. A wallet anyone
+        // can build that names this script reaches this path too, and an
+        // unregistered credential would make every spend fail, the signers'
+        // cancel included, until someone paid to register it again (second
+        // review, rounds one and seven). The deposit of the closing wallet's
+        // registration stays locked, about 2 ADA.
+        admin_path && approved && re_registered(self.certificates, own_hash)
       }
     }
     _ -> False

@@ -1,0 +1,130 @@
+{
+  "network": "preprod",
+  "started": "2026-12-12T21:51:37.313Z",
+  "updated": "2026-12-12T22:21:30.200Z",
+  "script": "off-chain/scripts/attacks-preprod.ts",
+  "walletAddress": "addr_test1wpjp9xctgkw9zlyf94qyzwssuwqgtfzlcgrxwpnrpf0cggcnzmtdn",
+  "finished": "2026-12-12T22:21:30.200Z",
+  "rows": [
+    {
+      "step": "fund the member account",
+      "result": "landed",
+      "tx": "4b6f1eb42142f4e342d808376851d7180b127ac7996229eaae3af53bdb216c58",
+      "link": "https://preprod.cardanoscan.io/transaction/4b6f1eb42142f4e342d808376851d7180b127ac7996229eaae3af53bdb216c58"
+    },
+    {
+      "step": "settings: member floor 1 of 1",
+      "result": "landed",
+      "tx": "47446448239209db10738bda0bd49a7345db98594640ed690878810006e2a85d",
+      "link": "https://preprod.cardanoscan.io/transaction/47446448239209db10738bda0bd49a7345db98594640ed690878810006e2a85d"
+    },
+    {
+      "step": "prepare: register the script",
+      "result": "landed",
+      "tx": "d299b3f212376f2d33969388c12d495c0fd8016bd10a356d64938582a57a975c",
+      "link": "https://preprod.cardanoscan.io/transaction/d299b3f212376f2d33969388c12d495c0fd8016bd10a356d64938582a57a975c"
+    },
+    {
+      "step": "publish reference scripts",
+      "result": "landed",
+      "tx": "18889769c10a1cd40327efc03ee4044bb26d08391b44da9f61b3caf090d172f3",
+      "link": "https://preprod.cardanoscan.io/transaction/18889769c10a1cd40327efc03ee4044bb26d08391b44da9f61b3caf090d172f3"
+    },
+    {
+      "step": "create: approve, re-register, mint",
+      "result": "landed",
+      "tx": "0b600eaa7f12e052ae77a32e39833709fbd007a2ce3134e1c4a249da6558e65c",
+      "link": "https://preprod.cardanoscan.io/transaction/0b600eaa7f12e052ae77a32e39833709fbd007a2ce3134e1c4a249da6558e65c"
+    },
+    {
+      "step": "deposit 1200 ADA",
+      "result": "landed",
+      "tx": "7ce5691c9d08185c3fab282b2248cb9d7e4239f934ef37bf8415108e01c5fd7c",
+      "link": "https://preprod.cardanoscan.io/transaction/7ce5691c9d08185c3fab282b2248cb9d7e4239f934ef37bf8415108e01c5fd7c"
+    },
+    {
+      "step": "pay 40 ADA, 1 signature",
+      "result": "landed",
+      "tx": "d9a93a88f363d8be62b76f77dfdae4a1f038bbaece8265c1dbeeca91bacfd6cf",
+      "link": "https://preprod.cardanoscan.io/transaction/d9a93a88f363d8be62b76f77dfdae4a1f038bbaece8265c1dbeeca91bacfd6cf"
+    },
+    {
+      "step": "attack: pay 40 ADA to an output that is not tagged (shared-output attack)",
+      "result": "refused by the node",
+      "tx": "182e2da65e62ecb3d6366d0ffd4577c5d71ea9297bc2cda2418045cde376df69",
+      "nodeReply": "the ledger refused the transaction, and no delivery of it by this object may have gone through; the provider does not find the transaction, and the object does not know what another process sent. Do not build another transaction to retry it: a new build may select other inputs, and both may land. | {\"data\":{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) (FailedUnexpectedly (PlutusFailure \\\"\\\\nThe PlutusV3 script failed:\\\\nBase64-encoded script bytes:\\\\n\\\\\\\"WR64AQEAMimACrpKuiq6GroKq5+queqrnauaSIiIiJZgAzABMAM3VAEzcOkABNw6QAU3DpACSMAcwCDAIMAgAGbgEgApEZGYAIAIAZEZgBgAmAEAFIjIyMwAQAQBCJZgAgAwA4mRkswATNyIAwAMVmACZuPAGABibqzAKACgCoBCJmAIAIYBwAaAQN1xgEAAmAWACgEhS9b3tjBIwBzAIMAgAGRgDmAQYBBgEGAQYBBgEAAyMAcwCDAIMAgwCDAIABkYA5gEGAQYBBgEAAyMAcwCAAZEZGYAIAIAZEswAQAYpRiswATADN1pgFAAxMwAgAjALABilBAFIBCbh0gQJuISAAm4lIACbpUgAJEZGYAIAIAZEswAQAYpeuCJmRLMAEwBQAomYBYARmAIAIADEzAEAEABQBxgFAAmAWACgEJEZGYAIAIAZEswAQAYpQiswATADMAoAGKUYmYAQARgFgAoApAITdemAQPYeoAAm4dIAZIiIiIiIiIiIiIiKYAJgOgLTAcAWkRkswATAYABiZGSzABMCIAKAJFkB8brjAgABMBw3VABxWYAJgLgAxMjJZgAmBEAFAEiyA+N1xgQAAmA4bqgA4sgNEBoYDRuqACkSzABABikABEwEzMAIAIwHwAUBxIlmACADFIACJgJmYAQARgPgAoDiRGRmACACAGRLMAEAGKYAQPYeoAAiZLMAEzceAIbrjAdABiYBRmBAYDwAKXrgiZgBgBmBEAEgODAgABQHkiWYAJgLmA0bqgAomRkZLMAEwIgAomYCpurMCEAMiWYAIAUTMBcAMiWYAIAUAiJkZkRgCGBSAKbrjAiABMCMAEwJQAkCNEyMyIwBDAnAFN1xgQAAmBCACYEYASBCiyA+N1ZgQAAmBAACYDZuqACiyAykRkswATAXMBs3VAAxMyJZg",
+      "localReason": "Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 1334126, steps: 513440217 } | Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 1334126, steps: 513440217 }"
+    },
+    {
+      "step": "attack: drain the wallet through Close with a 1-signature payment approval",
+      "result": "refused by the node",
+      "tx": "42954384e4268831ad60ec7d423b5f0a78c287a3f79254a9763fc1d107cbabab",
+      "nodeReply": "the ledger refused the transaction, and no delivery of it by this object may have gone through; the provider does not find the transaction, and the object does not know what another process sent. Do not build another transaction to retry it: a new build may select other inputs, and both may land. | {\"data\":{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) (FailedUnexpectedly (PlutusFailure \\\"\\\\nThe PlutusV3 script failed:\\\\nBase64-encoded script bytes:\\\\n\\\\\\\"WR64AQEAMimACrpKuiq6GroKq5+queqrnauaSIiIiJZgAzABMAM3VAEzcOkABNw6QAU3DpACSMAcwCDAIMAgAGbgEgApEZGYAIAIAZEZgBgAmAEAFIjIyMwAQAQBCJZgAgAwA4mRkswATNyIAwAMVmACZuPAGABibqzAKACgCoBCJmAIAIYBwAaAQN1xgEAAmAWACgEhS9b3tjBIwBzAIMAgAGRgDmAQYBBgEGAQYBBgEAAyMAcwCDAIMAgwCDAIABkYA5gEGAQYBBgEAAyMAcwCAAZEZGYAIAIAZEswAQAYpRiswATADN1pgFAAxMwAgAjALABilBAFIBCbh0gQJuISAAm4lIACbpUgAJEZGYAIAIAZEswAQAYpeuCJmRLMAEwBQAomYBYARmAIAIADEzAEAEABQBxgFAAmAWACgEJEZGYAIAIAZEswAQAYpQiswATADMAoAGKUYmYAQARgFgAoApAITdemAQPYeoAAm4dIAZIiIiIiIiIiIiIiKYAJgOgLTAcAWkRkswATAYABiZGSzABMCIAKAJFkB8brjAgABMBw3VABxWYAJgLgAxMjJZgAmBEAFAEiyA+N1xgQAAmA4bqgA4sgNEBoYDRuqACkSzABABikABEwEzMAIAIwHwAUBxIlmACADFIACJgJmYAQARgPgAoDiRGRmACACAGRLMAEAGKYAQPYeoAAiZLMAEzceAIbrjAdABiYBRmBAYDwAKXrgiZgBgBmBEAEgODAgABQHkiWYAJgLmA0bqgAomRkZLMAEwIgAomYCpurMCEAMiWYAIAUTMBcAMiWYAIAUAiJkZkRgCGBSAKbrjAiABMCMAEwJQAkCNEyMyIwBDAnAFN1xgQAAmBCACYEYASBCiyA+N1ZgQAAmBAACYDZuqACiyAykRkswATAXMBs3VAAxMyJZg",
+      "localReason": "Reward[0] failed: Builtin error: TailList Apply(Force(Builtin(TailList)), Const(List(Data,List()))), caused by java.lang.UnsupportedOperationException: tail of empty list script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 1208430, steps: 475007640 } | Reward[0] failed: Builtin error: TailList Apply(Force(Builtin(TailList)), Const(List(Data,List()))), caused by java.lang.UnsupportedOperationException: tail of empty list script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 1208430, steps: 475007640 }"
+    },
+    {
+      "step": "attack: pay 150 ADA with 1 signature (over the allowance)",
+      "result": "refused by the node",
+      "tx": "ad7df77a985cac1889a979a455d3acfe7e10c42f593902cf9b04ed6b1dad21e3",
+      "nodeReply": "the ledger refused the transaction, and no delivery of it by this object may have gone through; the provider does not find the transaction, and the object does not know what another process sent. Do not build another transaction to retry it: a new build may select other inputs, and both may land. | {\"data\":{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) (FailedUnexpectedly (PlutusFailure \\\"\\\\nThe PlutusV3 script failed:\\\\nBase64-encoded script bytes:\\\\n\\\\\\\"WR64AQEAMimACrpKuiq6GroKq5+queqrnauaSIiIiJZgAzABMAM3VAEzcOkABNw6QAU3DpACSMAcwCDAIMAgAGbgEgApEZGYAIAIAZEZgBgAmAEAFIjIyMwAQAQBCJZgAgAwA4mRkswATNyIAwAMVmACZuPAGABibqzAKACgCoBCJmAIAIYBwAaAQN1xgEAAmAWACgEhS9b3tjBIwBzAIMAgAGRgDmAQYBBgEGAQYBBgEAAyMAcwCDAIMAgwCDAIABkYA5gEGAQYBBgEAAyMAcwCAAZEZGYAIAIAZEswAQAYpRiswATADN1pgFAAxMwAgAjALABilBAFIBCbh0gQJuISAAm4lIACbpUgAJEZGYAIAIAZEswAQAYpeuCJmRLMAEwBQAomYBYARmAIAIADEzAEAEABQBxgFAAmAWACgEJEZGYAIAIAZEswAQAYpQiswATADMAoAGKUYmYAQARgFgAoApAITdemAQPYeoAAm4dIAZIiIiIiIiIiIiIiKYAJgOgLTAcAWkRkswATAYABiZGSzABMCIAKAJFkB8brjAgABMBw3VABxWYAJgLgAxMjJZgAmBEAFAEiyA+N1xgQAAmA4bqgA4sgNEBoYDRuqACkSzABABikABEwEzMAIAIwHwAUBxIlmACADFIACJgJmYAQARgPgAoDiRGRmACACAGRLMAEAGKYAQPYeoAAiZLMAEzceAIbrjAdABiYBRmBAYDwAKXrgiZgBgBmBEAEgODAgABQHkiWYAJgLmA0bqgAomRkZLMAEwIgAomYCpurMCEAMiWYAIAUTMBcAMiWYAIAUAiJkZkRgCGBSAKbrjAiABMCMAEwJQAkCNEyMyIwBDAnAFN1xgQAAmBCACYEYASBCiyA+N1ZgQAAmBAACYDZuqACiyAykRkswATAXMBs3VAAxMyJZg",
+      "localReason": "Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 1271826, steps: 503220041 } | Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 1271826, steps: 503220041 }"
+    },
+    {
+      "step": "attack: pay 40 ADA reusing signer 1's spent key 0 (key reuse)",
+      "result": "refused by the node",
+      "tx": "0880f76b13e682029d9ec39a9e79c3a36809bb7831b29270cb368475d7b5ed0a",
+      "nodeReply": "the ledger refused the transaction, and no delivery of it by this object may have gone through; the provider does not find the transaction, and the object does not know what another process sent. Do not build another transaction to retry it: a new build may select other inputs, and both may land. | {\"data\":{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) (FailedUnexpectedly (PlutusFailure \\\"\\\\nThe PlutusV3 script failed:\\\\nBase64-encoded script bytes:\\\\n\\\\\\\"WR64AQEAMimACrpKuiq6GroKq5+queqrnauaSIiIiJZgAzABMAM3VAEzcOkABNw6QAU3DpACSMAcwCDAIMAgAGbgEgApEZGYAIAIAZEZgBgAmAEAFIjIyMwAQAQBCJZgAgAwA4mRkswATNyIAwAMVmACZuPAGABibqzAKACgCoBCJmAIAIYBwAaAQN1xgEAAmAWACgEhS9b3tjBIwBzAIMAgAGRgDmAQYBBgEGAQYBBgEAAyMAcwCDAIMAgwCDAIABkYA5gEGAQYBBgEAAyMAcwCAAZEZGYAIAIAZEswAQAYpRiswATADN1pgFAAxMwAgAjALABilBAFIBCbh0gQJuISAAm4lIACbpUgAJEZGYAIAIAZEswAQAYpeuCJmRLMAEwBQAomYBYARmAIAIADEzAEAEABQBxgFAAmAWACgEJEZGYAIAIAZEswAQAYpQiswATADMAoAGKUYmYAQARgFgAoApAITdemAQPYeoAAm4dIAZIiIiIiIiIiIiIiKYAJgOgLTAcAWkRkswATAYABiZGSzABMCIAKAJFkB8brjAgABMBw3VABxWYAJgLgAxMjJZgAmBEAFAEiyA+N1xgQAAmA4bqgA4sgNEBoYDRuqACkSzABABikABEwEzMAIAIwHwAUBxIlmACADFIACJgJmYAQARgPgAoDiRGRmACACAGRLMAEAGKYAQPYeoAAiZLMAEzceAIbrjAdABiYBRmBAYDwAKXrgiZgBgBmBEAEgODAgABQHkiWYAJgLmA0bqgAomRkZLMAEwIgAomYCpurMCEAMiWYAIAUTMBcAMiWYAIAUAiJkZkRgCGBSAKbrjAiABMCMAEwJQAkCNEyMyIwBDAnAFN1xgQAAmBCACYEYASBCiyA+N1ZgQAAmBAACYDZuqACiyAykRkswATAXMBs3VAAxMyJZg",
+      "localReason": "Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 464176, steps: 148281385 } | Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 464176, steps: 148281385 }"
+    },
+    {
+      "step": "pay 150 ADA, 2 signatures",
+      "result": "landed",
+      "tx": "06ff9e367380c34fea98ef5031d865998c858ed064e348dddd77ba47ba1715c5",
+      "link": "https://preprod.cardanoscan.io/transaction/06ff9e367380c34fea98ef5031d865998c858ed064e348dddd77ba47ba1715c5"
+    },
+    {
+      "step": "queue 800 ADA (2 of 3)",
+      "result": "landed",
+      "tx": "066891b950acb546f97f2270b01e8e1b92fc12cd571ef17edd6c8d8f0cfec146",
+      "link": "https://preprod.cardanoscan.io/transaction/066891b950acb546f97f2270b01e8e1b92fc12cd571ef17edd6c8d8f0cfec146"
+    },
+    {
+      "step": "attack: execute the queued 800 ADA before its delay",
+      "result": "refused by the node",
+      "tx": "4d24012d55f6e675272a82a113b34fc2a7721b5b9bd2fd07167b201a21e059aa",
+      "nodeReply": "the ledger refused the transaction, and no delivery of it by this object may have gone through; the provider does not find the transaction, and the object does not know what another process sent. Do not build another transaction to retry it: a new build may select other inputs, and both may land. | {\"data\":{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) (FailedUnexpectedly (PlutusFailure \\\"\\\\nThe PlutusV3 script failed:\\\\nBase64-encoded script bytes:\\\\n\\\\\\\"WR64AQEAMimACrpKuiq6GroKq5+queqrnauaSIiIiJZgAzABMAM3VAEzcOkABNw6QAU3DpACSMAcwCDAIMAgAGbgEgApEZGYAIAIAZEZgBgAmAEAFIjIyMwAQAQBCJZgAgAwA4mRkswATNyIAwAMVmACZuPAGABibqzAKACgCoBCJmAIAIYBwAaAQN1xgEAAmAWACgEhS9b3tjBIwBzAIMAgAGRgDmAQYBBgEGAQYBBgEAAyMAcwCDAIMAgwCDAIABkYA5gEGAQYBBgEAAyMAcwCAAZEZGYAIAIAZEswAQAYpRiswATADN1pgFAAxMwAgAjALABilBAFIBCbh0gQJuISAAm4lIACbpUgAJEZGYAIAIAZEswAQAYpeuCJmRLMAEwBQAomYBYARmAIAIADEzAEAEABQBxgFAAmAWACgEJEZGYAIAIAZEswAQAYpQiswATADMAoAGKUYmYAQARgFgAoApAITdemAQPYeoAAm4dIAZIiIiIiIiIiIiIiKYAJgOgLTAcAWkRkswATAYABiZGSzABMCIAKAJFkB8brjAgABMBw3VABxWYAJgLgAxMjJZgAmBEAFAEiyA+N1xgQAAmA4bqgA4sgNEBoYDRuqACkSzABABikABEwEzMAIAIwHwAUBxIlmACADFIACJgJmYAQARgPgAoDiRGRmACACAGRLMAEAGKYAQPYeoAAiZLMAEzceAIbrjAdABiYBRmBAYDwAKXrgiZgBgBmBEAEgODAgABQHkiWYAJgLmA0bqgAomRkZLMAEwIgAomYCpurMCEAMiWYAIAUTMBcAMiWYAIAUAiJkZkRgCGBSAKbrjAiABMCMAEwJQAkCNEyMyIwBDAnAFN1xgQAAmBCACYEYASBCiyA+N1ZgQAAmBAACYDZuqACiyAykRkswATAXMBs3VAAxMyJZg",
+      "localReason": "Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 297672, steps: 92465577 } | Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 297672, steps: 92465577 }"
+    },
+    {
+      "step": "execute 800 ADA after the delay",
+      "result": "landed",
+      "tx": "11c709f3a603a43eef7771f9b762ed65a658055fc7bb10efe530c7d44d2b3003",
+      "link": "https://preprod.cardanoscan.io/transaction/11c709f3a603a43eef7771f9b762ed65a658055fc7bb10efe530c7d44d2b3003"
+    },
+    {
+      "step": "raise the emergency switch (2 of 3)",
+      "result": "landed",
+      "tx": "bac735ae71b813b250777879143989cf78637efae20c1a3d286e63810958ac1f",
+      "link": "https://preprod.cardanoscan.io/transaction/bac735ae71b813b250777879143989cf78637efae20c1a3d286e63810958ac1f"
+    },
+    {
+      "step": "attack: pay 10 ADA while the emergency switch is raised",
+      "result": "refused by the node",
+      "tx": "9aecbb335a76d311850889f1160869a879cae52cfdf0c39839369af121131379",
+      "nodeReply": "the ledger refused the transaction, and no delivery of it by this object may have gone through; the provider does not find the transaction, and the object does not know what another process sent. Do not build another transaction to retry it: a new build may select other inputs, and both may land. | {\"data\":{\"contents\":{\"contents\":{\"contents\":{\"era\":\"ShelleyBasedEraConway\",\"error\":[\"ConwayUtxowFailure (UtxoFailure (UtxosFailure (ValidationTagMismatch (IsValid True) (FailedUnexpectedly (PlutusFailure \\\"\\\\nThe PlutusV3 script failed:\\\\nBase64-encoded script bytes:\\\\n\\\\\\\"WR64AQEAMimACrpKuiq6GroKq5+queqrnauaSIiIiJZgAzABMAM3VAEzcOkABNw6QAU3DpACSMAcwCDAIMAgAGbgEgApEZGYAIAIAZEZgBgAmAEAFIjIyMwAQAQBCJZgAgAwA4mRkswATNyIAwAMVmACZuPAGABibqzAKACgCoBCJmAIAIYBwAaAQN1xgEAAmAWACgEhS9b3tjBIwBzAIMAgAGRgDmAQYBBgEGAQYBBgEAAyMAcwCDAIMAgwCDAIABkYA5gEGAQYBBgEAAyMAcwCAAZEZGYAIAIAZEswAQAYpRiswATADN1pgFAAxMwAgAjALABilBAFIBCbh0gQJuISAAm4lIACbpUgAJEZGYAIAIAZEswAQAYpeuCJmRLMAEwBQAomYBYARmAIAIADEzAEAEABQBxgFAAmAWACgEJEZGYAIAIAZEswAQAYpQiswATADMAoAGKUYmYAQARgFgAoApAITdemAQPYeoAAm4dIAZIiIiIiIiIiIiIiKYAJgOgLTAcAWkRkswATAYABiZGSzABMCIAKAJFkB8brjAgABMBw3VABxWYAJgLgAxMjJZgAmBEAFAEiyA+N1xgQAAmA4bqgA4sgNEBoYDRuqACkSzABABikABEwEzMAIAIwHwAUBxIlmACADFIACJgJmYAQARgPgAoDiRGRmACACAGRLMAEAGKYAQPYeoAAiZLMAEzceAIbrjAdABiYBRmBAYDwAKXrgiZgBgBmBEAEgODAgABQHkiWYAJgLmA0bqgAomRkZLMAEwIgAomYCpurMCEAMiWYAIAUTMBcAMiWYAIAUAiJkZkRgCGBSAKbrjAiABMCMAEwJQAkCNEyMyIwBDAnAFN1xgQAAmBCACYEYASBCiyA+N1ZgQAAmBAACYDZuqACiyAykRkswATAXMBs3VAAxMyJZg",
+      "localReason": "Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 1257619, steps: 492510053 } | Reward[0] failed: Error evaluated script: bab5f0bbdc7d2a401a8b88d7a661767154e0fdfc68bdfbd2cc1be64a spent budget: { mem: 1257619, steps: 492510053 }"
+    },
+    {
+      "step": "queue close to the payee (2 of 3)",
+      "result": "landed",
+      "tx": "e7f16be1ef3d9e3302783b257f66f96bbe98daf9aff1fce726e391ade6a4d3f4",
+      "link": "https://preprod.cardanoscan.io/transaction/e7f16be1ef3d9e3302783b257f66f96bbe98daf9aff1fce726e391ade6a4d3f4"
+    },
+    {
+      "step": "execute close",
+      "result": "landed",
+      "tx": "056ed06d0f49ae2054006018318e73000fe4b9036800c6131cca29927394ae31",
+      "link": "https://preprod.cardanoscan.io/transaction/056ed06d0f49ae2054006018318e73000fe4b9036800c6131cca29927394ae31"
+    }
+  ]
+}
