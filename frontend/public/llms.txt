@@ -1,0 +1,18 @@
+# PQ Treasury
+
+> A treasury wallet for Cardano. Small payments go out the same day. Large ones wait where the other signers can stop them. Every signer's approval is a hash-based one-time signature, so breaking Ed25519 is not enough to move the money. Testnet only. The contracts are not audited.
+
+- Live on Cardano preprod. The app refuses mainnet.
+- Built on IOG's contracts-library. IOG's smart wallet holds the funds; our validator approves every payout and close.
+- Each approval is a Winternitz one-time signature over BLAKE2b-256, checked by the contract. Each signer has 1,024 one-time keys behind one Merkle root.
+- Signers cannot be rotated in place. To rotate, close the treasury through the vault and create a new one.
+- Fourteen attacks were built with valid keys and sent to a preprod node, which refused all fourteen.
+
+## Read more
+
+- [Landing page](https://pq-treasury.vercel.app/) shows an example treasury, what each lost key costs, the preprod transactions and the attacks
+- [Attacks the contract refuses](https://github.com/pabl0ramirez/pq-treasury#attacks-the-contract-refuses), with the record of the preprod run in [deployments/preprod-attacks.json](https://github.com/pabl0ramirez/pq-treasury/blob/main/deployments/preprod-attacks.json)
+- [Live on preprod](https://github.com/pabl0ramirez/pq-treasury#live-on-preprod) lists the deployed treasury and its transactions
+- [Limits](https://github.com/pabl0ramirez/pq-treasury#limits) lists what the design does not cover
+- [Specification](https://github.com/pabl0ramirez/pq-treasury/blob/main/spec/pq_treasury.md) gives the protocol and its invariants
+- [Security policy](https://github.com/pabl0ramirez/pq-treasury/blob/main/SECURITY.md)

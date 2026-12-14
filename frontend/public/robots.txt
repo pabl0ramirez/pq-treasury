@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /koios/
+
+Sitemap: https://pq-treasury.vercel.app/sitemap.xml
