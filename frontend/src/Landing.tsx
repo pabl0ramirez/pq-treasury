@@ -2,8 +2,8 @@ import { useState, type ReactNode } from "react";
 
 import { txLink } from "./chain";
 
-// The attacks sent to a preprod node (deployments/preprod-attacks.json). All but key reuse and backdating are also
-// refused by script evaluation in the devnet test, before anything is submitted.
+// The attacks sent to a preprod node (deployments/preprod-attacks.json). Eleven of them (attacks 1 to 7 and 10 to 13
+// in SECURITY.md) are also refused by script evaluation in the devnet test, before anything is submitted.
 const ATTACKS: { name: string; what: string; found?: string }[] = [
   { name: "Lock it with junk tokens", what: "A deposit that adds a token of the sender's own policy. About 80 such policies would put every later spend over the transaction budget and lock the treasury for good. The treasury script is now the wallet's one depositor and accepts ADA only.", found: "found in a second review and fixed, 12 December" },
   { name: "Deposit too little", what: "A 5 ADA deposit. Each deposit must add at least 10 ADA, so interrupting the signers with deposits costs the sender, and the money stays in the treasury." },
@@ -146,6 +146,101 @@ function Example() {
   );
 }
 
+type Use = "grants" | "funded" | "reserve" | "company";
+
+const USES: { id: Use; label: string; who: string; policy: [string, string][]; story: string; steps: { n: string; text: string; state?: "ok" | "wait" | "no" }[] }[] = [
+  {
+    id: "grants",
+    label: "Grant funds",
+    who: "A fund that pays grants through the year",
+    policy: [["1 signature", "fees and small invoices, up to a daily cap"], ["2 signatures", "each grant, after a wait anyone can see"], ["2 signatures", "cancel a grant while it waits"]],
+    story: "A 5,000 ADA grant goes to the wrong address.",
+    steps: [
+      { n: "1", text: "Two signers approve the grant. It waits in the vault, on chain." },
+      { n: "2", text: "A third signer checks the address and it is wrong.", state: "wait" },
+      { n: "3", text: "Two signers cancel. The 5,000 ADA never left the treasury.", state: "ok" },
+    ],
+  },
+  {
+    id: "funded",
+    label: "Treasury-funded projects",
+    who: "A team paid by Cardano's treasury, holding the money for months",
+    policy: [["1 signature", "the team lead pays bills, up to a daily cap"], ["2 signatures", "contributors' pay, up to a higher daily cap"], ["2 signatures", "anything larger, after a wait"]],
+    story: "The community wants to see where the money goes.",
+    steps: [
+      { n: "1", text: "Every payout, every wait and every cancel is a Cardano transaction." },
+      { n: "2", text: "The caps and the wait are in the contract, so they bind whoever asks." },
+      { n: "3", text: "Anyone can check them on chain, without asking the team.", state: "ok" },
+    ],
+  },
+  {
+    id: "reserve",
+    label: "DAO reserves",
+    who: "A reserve that should rarely move",
+    policy: [["1 signature", "a small daily cap for running costs"], ["2 signatures", "anything larger, after a wait"], ["2 signatures", "the emergency switch"]],
+    story: "A signer's laptop is stolen.",
+    steps: [
+      { n: "1", text: "The thief tries to send the whole reserve. The contract refuses it, over the allowance.", state: "no" },
+      { n: "2", text: "The other signers raise the emergency switch. Direct payments are refused." },
+      { n: "3", text: "What must still go out takes the vault, with its wait and its cancel.", state: "wait" },
+    ],
+  },
+  {
+    id: "company",
+    label: "Operating accounts",
+    who: "A company paying suppliers in ADA",
+    policy: [["1 signature", "the treasurer pays the bills, up to a daily cap"], ["2 signatures", "a larger daily cap, for payroll days"], ["2 signatures", "anything larger, after a wait"]],
+    story: "Month end, without waking the board.",
+    steps: [
+      { n: "1", text: "The treasurer pays the small invoices alone, inside the daily cap.", state: "ok" },
+      { n: "2", text: "Payroll takes a second signature from the controller.", state: "ok" },
+      { n: "3", text: "A large supplier payment waits where the board can see it and stop it.", state: "wait" },
+    ],
+  },
+];
+
+function Uses() {
+  const [use, setUse] = useState<Use>("grants");
+  const u = USES.find((x) => x.id === use)!;
+  return (
+    <div className="example">
+      <div className="ex-switch" role="tablist" aria-label="Use cases">
+        {USES.map((x) => (
+          <button key={x.id} role="tab" aria-selected={use === x.id} className={use === x.id ? "on" : ""} onClick={() => setUse(x.id)}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+      <div className="ex-card">
+        <div className="ex-head">
+          <span className="chip">Example policy</span>
+          <span>{u.who}</span>
+        </div>
+        <div className="ex-body">
+          <div className="ex-policy">
+            <table>
+              <tbody>
+                {u.policy.map(([k, v], j) => (
+                  <tr key={j}><td>{k}</td><td>{v}</td></tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="faint small">Each treasury sets its own signers, caps and wait when it is created.</p>
+          </div>
+          <div className="ex-story">
+            <h4>{u.story}</h4>
+            <ol>
+              {u.steps.map((st) => (
+                <Step key={st.n} n={st.n} state={st.state}>{st.text}</Step>
+              ))}
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Landing({ app }: { app: ReactNode }) {
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
   return (
@@ -164,13 +259,49 @@ export function Landing({ app }: { app: ReactNode }) {
             to move the money.
           </p>
           <div className="cta">
-            <button className="solid" onClick={() => go("app")}>Open the app</button>
-            <button className="ghost" onClick={() => go("receipts")}>See it on chain</button>
+            <button className="solid" onClick={() => go("app")}>Make a treasury</button>
+            <button className="ghost" onClick={() => go("uses")}>Who it is for</button>
+            <button className="ghost" onClick={() => go("attacks")}>See the attacks</button>
           </div>
           <p className="fine">
             When the vault needs two or more signers, as in the example. <b>Testnet only. The contracts are not audited.</b>
           </p>
           <Example />
+        </div>
+      </section>
+
+      <section className="band light" id="uses">
+        <div className="wrap">
+          <p className="eyebrow">Who it is for</p>
+          <h2>Every treasury that pays people over time.</h2>
+          <p className="sub">
+            Cardano's treasury now pays projects that hold the money for months. Here the limits on that
+            money are in the contract, so the cap per period, the wait before a large payout and the chance to
+            cancel it bind whoever asks, and anyone can check them on chain.
+          </p>
+          <Uses />
+        </div>
+      </section>
+
+      <section className="band">
+        <div className="wrap two">
+          <div>
+            <p className="eyebrow">Four rules</p>
+            <h2>Rules a key alone cannot express.</h2>
+            <p className="sub">
+              A plain multisig asks the same signers for every payment, whatever the amount. PQ Treasury gives each size of
+              payment its own rule, and the contract enforces all four.
+            </p>
+            <p className="sub">
+              <a href="#attacks" onClick={(e) => { e.preventDefault(); go("attacks"); }}>See what the contract refuses →</a>
+            </p>
+          </div>
+          <ul className="facts">
+            <li><b>Allowance</b><span>Pay bills fast. One signer, up to a daily cap. In the example, 100 ADA a day.</span></li>
+            <li><b>Operational</b><span>More signers, more room. Two signers, a higher daily cap. In the example, 500 ADA a day.</span></li>
+            <li><b>Vault</b><span>Large payouts wait. Anything larger waits out a delay, in public, and enough other signers can cancel it.</span></li>
+            <li><b>Emergency</b><span>Stop direct payments. Signers raise a switch. Only the vault, with its wait and its cancel, still pays.</span></li>
+          </ul>
         </div>
       </section>
 
@@ -201,7 +332,7 @@ export function Landing({ app }: { app: ReactNode }) {
             <p className="sub">
               On 11 December 2026 our browser test drove this app, with the payout tag in place, using a test wallet. It
               created a treasury, paid inside the allowance, queued and paid out a vault payment, raised the emergency switch and
-              closed it. The contract has changed since, on 12 December; the attack run above used the current one. Click any
+              closed it. The contract has changed since, on 12 December; the attack run below used the current one. Click any
               step to open it in the explorer.
             </p>
             <p className="sub">
@@ -246,32 +377,6 @@ export function Landing({ app }: { app: ReactNode }) {
         </div>
       </section>
 
-      <section className="band light">
-        <div className="wrap">
-          <p className="eyebrow">Who it is for</p>
-          <h2>Built for everyone around the money.</h2>
-          <p className="sub">
-            Cardano's treasury now pays projects that hold the money for months. Here the limits on that
-            money are in the contract, so the cap per period, the wait before a large payout and the chance to
-            cancel it bind whoever asks, and anyone can check them on chain.
-          </p>
-          <div className="cols">
-            <div>
-              <h3>Treasurers</h3>
-              <p>Pay the everyday bills alone, inside a daily limit, without waking the board.</p>
-            </div>
-            <div>
-              <h3>Signers</h3>
-              <p>Approve large payouts from a browser, and cancel any you did not expect while they wait.</p>
-            </div>
-            <div>
-              <h3>The community</h3>
-              <p>A grant fund or a DAO reserve. Every payout, every wait and every cancel is public on chain.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <section className="band">
         <div className="wrap two">
           <div>
@@ -288,6 +393,36 @@ export function Landing({ app }: { app: ReactNode }) {
             <li><b>3,652 bytes</b><span>a one-signature payment on our devnet, with reference scripts, against the ledger's 16,384</span></li>
             <li><b>Two scripts</b><span>IOG's smart wallet holds the funds, our validator approves every payout and close</span></li>
           </ul>
+        </div>
+      </section>
+
+      <section className="band light" id="next">
+        <div className="wrap">
+          <p className="eyebrow">Who pays, and what comes next</p>
+          <h2>The contract stays open source.</h2>
+          <p className="sub">
+            The product is the signer that generates, tracks and backs up the one-time keys on each treasury's own machines.
+            A treasury would pay for setup, a licence and monitoring. None of this is on mainnet yet, and these are the steps
+            before it is.
+          </p>
+          <div className="cols">
+            <div>
+              <h3>Signer</h3>
+              <p>A signer app on each signer's device, with encrypted backups, and moving a signer to new keys in one step. Not built yet.</p>
+            </div>
+            <div>
+              <h3>Audit</h3>
+              <p>An independent audit of the validator and the signer, before any real funds.</p>
+            </div>
+            <div>
+              <h3>Mainnet</h3>
+              <p>Three design partners, migrated with their policies.</p>
+            </div>
+          </div>
+          <p className="sub">
+            Run a treasury on Cardano? Tell us what it needs in an{" "}
+            <a href={`${REPO}/issues`} target="_blank" rel="noreferrer">issue on GitHub</a>.
+          </p>
         </div>
       </section>
 
